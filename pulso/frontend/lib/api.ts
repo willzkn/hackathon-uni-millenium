@@ -1,0 +1,178 @@
+export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+
+export type Caso = "gps_silencio" | "auto_quieto" | "rueda_no_paga" | "deriva_pago" | "sano";
+export type EstadoDecision = "aprobada" | "editada" | "descartada";
+
+export interface Decision {
+  decision: EstadoDecision;
+  mensaje: string;
+  nota: string;
+  fecha: string;
+}
+
+export interface ItemCola {
+  contrato: string;
+  codigo: string;
+  probabilidad: number;
+  prob_base: number;
+  caso: Caso;
+  caso_nombre: string;
+  motivo: string;
+  accion: string;
+  canal: string;
+  es_cobranza: boolean;
+  mensaje: string;
+  n_cuota: number;
+  vence: string;
+  gps_disponible: boolean;
+  verificado: boolean;
+  rango: number;
+  rango_previo: number | null;
+  en_cola: boolean;
+  decision: Decision | null;
+}
+
+export interface Paso {
+  herramienta: string;
+  resultado: Record<string, unknown>;
+  conclusion: string;
+}
+
+export interface Semana {
+  semana: string;
+  km_dia: number | null;
+  dias_gps: number;
+  horas_silencio: number | null;
+  atraso: number | null;
+  pagada: boolean | null;
+  futura: boolean;
+  comentario: string;
+}
+
+export interface FichaCompleta extends ItemCola {
+  pasos: Paso[];
+  semanas: Semana[];
+  umbral_km_dia: number | null;
+}
+
+export interface Metricas {
+  corte_validacion: string;
+  positivos_val: number;
+  porcentaje_cola: number;
+  captura_base: number | null;
+  captura_pulso: number | null;
+  cobertura_gps_val: number;
+  contratos: number;
+  en_cola: number;
+  casos_cola: Record<string, number>;
+  segundos: number;
+  unidades_con_gps: number;
+  tasa_atraso_historica: number;
+}
+
+export interface Resumen {
+  corrida_id: number;
+  corte: string;
+  metricas: Metricas;
+  corrida_previa: number | null;
+  decididos: number;
+}
+
+export interface EstadoGps {
+  activo: boolean;
+  total: number;
+  hechas: number;
+  n_errores: number;
+  errores: { codigo: string; error: string }[];
+  unidad_actual: string[];
+  peticiones: number;
+  peticiones_por_unidad: number;
+  recibidos_429: number;
+  mb: number;
+  rpm_objetivo: number;
+  rpm_real: number;
+  seg_por_peticion: number | null;
+  segundos: number;
+  segundos_restantes: number | null;
+  memoria_max_mb: number;
+  recalculando: boolean;
+  mensaje: string;
+  gps_disponible: number;
+  unidades: number;
+  otra_descarga: boolean;
+}
+
+export interface PaginaCola {
+  items: ItemCola[];
+  total: number;
+  pagina: number;
+  tamano: number;
+  paginas: number;
+  conteo_casos: Partial<Record<Caso, number>>;
+  total_cola: number;
+  pendientes: number;
+}
+
+export const TAMANOS = [10, 25, 50] as const;
+
+export interface FiltroCola {
+  pagina: number;
+  tamano: (typeof TAMANOS)[number];
+  caso: Caso | null;
+  soloPendientes: boolean;
+}
+
+async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(`${API}${ruta}`, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+      cache: "no-store",
+    });
+  } catch {
+    throw new Error(`No hay conexión con la API en ${API}`);
+  }
+  if (!r.ok) {
+    const cuerpo = await r.json().catch(() => ({}));
+    throw new Error(cuerpo.detail ?? `El servidor respondió ${r.status}`);
+  }
+  return r.json();
+}
+
+export const api = {
+  resumen: () => pedir<Resumen>("/api/resumen"),
+  cola: (f: FiltroCola) => {
+    const q = new URLSearchParams({ pagina: String(f.pagina), tamano: String(f.tamano) });
+    if (f.caso) q.set("caso", f.caso);
+    if (f.soloPendientes) q.set("pendientes_solo", "true");
+    return pedir<PaginaCola>(`/api/cola?${q}`);
+  },
+  ficha: (contrato: string) => pedir<FichaCompleta>(`/api/contratos/${contrato}`),
+  decidir: (contrato: string, decision: EstadoDecision, mensaje: string, nota = "") =>
+    pedir<{ ok: boolean }>(`/api/contratos/${contrato}/decision`, {
+      method: "POST",
+      body: JSON.stringify({ decision, mensaje, nota }),
+    }),
+  politica: () => pedir<{ texto: string }>("/api/politica"),
+  guardarPolitica: (texto: string) =>
+    pedir<Metricas>("/api/politica", { method: "PUT", body: JSON.stringify({ texto }) }),
+  gpsEstado: () => pedir<EstadoGps>("/api/gps/estado"),
+  gpsSincronizar: (limite: number) =>
+    pedir<EstadoGps>("/api/gps/sincronizar", { method: "POST", body: JSON.stringify({ limite }) }),
+  gpsDetener: () => pedir<EstadoGps>("/api/gps/detener", { method: "POST" }),
+  gpsContrato: (contrato: string) => pedir<EstadoGps>(`/api/contratos/${contrato}/gps`, { method: "POST" }),
+  csv: `${API}/api/predicciones.csv`,
+};
+
+const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
+export function fecha(iso: string, conDia = true) {
+  const [a, m, d] = iso.split("-").map(Number);
+  const f = new Date(a, m - 1, d);
+  return `${conDia ? DIAS[f.getDay()] + " " : ""}${d} ${MESES[m - 1]}`;
+}
+
+export const pct = (x: number | null | undefined, dec = 0) =>
+  x == null ? "sin dato" : `${(x * 100).toFixed(dec)} %`;

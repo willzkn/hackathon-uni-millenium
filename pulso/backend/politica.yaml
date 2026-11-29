@@ -1,0 +1,67 @@
+# Política de cobranzas de PULSO.
+# Editar este archivo y volver a correr el pipeline reordena la cola.
+# El agente solo puede proponer las acciones listadas aquí.
+
+alerta:
+  dias_atraso: 7          # qué cuenta como "atraso" a predecir
+  ventana_dias: 14        # cuotas que vencen en los próximos N días desde el corte
+  porcentaje_cola: 20     # % de contratos de mayor riesgo que entran a la cola
+  nivel_etiqueta: contrato  # contrato: 1 si ALGUNA cuota de la ventana llega al atraso; cuota: una fila por cuota
+
+modelo:
+  cobertura_gps_minima: 0.5       # el uso del vehículo entra al modelo solo con GPS para este % del entrenamiento
+
+uso:
+  dia_trabajado_km: 30            # un día con al menos esto cuenta como trabajado
+  caida_umbral: 0.65              # uso de la última semana / umbral personal por debajo de esto = caída
+  semanas_minimas_puntuales: 2    # semanas puntuales necesarias para fijar un umbral personal
+  silencio_horas_semana: 48       # horas sin reportes en 7 días para considerar "GPS en silencio"
+pagos:
+  deriva_dias_primer_pago: 2      # aumento de días hasta el primer pago (últimas 2 vs. 4 previas)
+  parciales_recientes: 1          # pagos parciales en las últimas 4 cuotas
+
+# Orden de evaluación: el primer caso que cumple su condición gana.
+casos:
+  gps_silencio:
+    nombre: GPS en silencio
+    accion: Verificación técnica del rastreador
+    canal: tecnico
+    es_cobranza: false
+    plantilla: >-
+      El rastreador del contrato {contrato} no reporta hace {horas_silencio:.0f} h en la última semana.
+      No es una gestión de cobranza: coordinar revisión técnica del equipo.
+  auto_quieto:
+    nombre: Auto quieto
+    accion: Llamada preventiva y ofrecer fraccionar
+    canal: llamada
+    es_cobranza: true
+    plantilla: >-
+      Hola, te saludamos de Millennium. Vimos que esta semana el auto está trabajando menos de lo usual.
+      Tu cuota vence el {vence}. Si te ayuda, podemos fraccionarla en dos partes. ¿Conversamos hoy?
+  rueda_no_paga:
+    nombre: Rueda pero no paga
+    accion: Recordatorio firme y prioridad en la cola
+    canal: whatsapp
+    es_cobranza: true
+    plantilla: >-
+      Hola, te recordamos que tu cuota N° {n_cuota} vence el {vence}. Tienes {pendientes} cuota(s) pendiente(s).
+      Por favor regulariza tu pago para mantener tu contrato al día.
+  deriva_pago:
+    nombre: Deriva de pago
+    accion: Seguimiento y revisión del plan de pagos
+    canal: whatsapp
+    es_cobranza: true
+    plantilla: >-
+      Hola, notamos que tus últimos pagos llegaron algunos días más tarde. Tu próxima cuota vence el {vence}.
+      Si necesitas ajustar tu plan de pagos, escríbenos y lo revisamos juntos.
+  sano:
+    nombre: Sano
+    accion: Ninguna
+    canal: ninguno
+    es_cobranza: false
+    plantilla: Sin gestión. Uso y pagos dentro de lo esperado.
+
+# Acciones que PULSO nunca propone.
+prohibido:
+  - bloqueo remoto del vehículo
+  - sanciones o penalidades

@@ -1,0 +1,13 @@
+pandas
+openpyxl
+pyarrow
+httpx
+scikit-learn
+lightgbm
+fastapi
+uvicorn[standard]
+pydantic
+pyyaml
+python-dotenv
+psutil
+pytest
