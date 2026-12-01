@@ -52,14 +52,36 @@ def _decisiones(con) -> dict[str, dict]:
     return {c: {"decision": d, "mensaje": m, "nota": n, "fecha": f} for c, d, m, n, f in filas}
 
 
+@lru_cache(maxsize=1)
+def _kpis_cartera() -> dict:
+    """KPIs ejecutivos de cartera al corte (total, al día, en mora/riesgo, por vencer en 7 días)."""
+    from pipeline.datos import contratos_en_mora_al_corte
+    cuotas = cargar_cuotas()
+    total_contratos = int(cuotas["contrato"].nunique())
+    en_mora = contratos_en_mora_al_corte(cuotas, CORTE_FINAL, dias=7)
+    c = pd.Timestamp(CORTE_FINAL)
+    prox7 = cuotas[(cuotas["vence"] > c) & (cuotas["vence"] <= c + pd.Timedelta(days=7))]
+    por_vencer_7d = int(prox7["contrato"].nunique())
+    al_dia = max(0, total_contratos - len(en_mora))
+    return {
+        "total_contratos": total_contratos,
+        "pagos_al_dia": al_dia,
+        "pagos_al_dia_pct": round(al_dia / total_contratos, 4) if total_contratos else 0.0,
+        "en_riesgo_mora": len(en_mora),
+        "en_riesgo_pct": round(len(en_mora) / total_contratos, 4) if total_contratos else 0.0,
+        "por_vencer_7d": por_vencer_7d,
+    }
+
+
 @app.get("/api/resumen")
 def resumen():
     con = _db()
     cid, metricas = _ultima(con)
     previa = con.execute("SELECT id FROM corrida WHERE id < ? ORDER BY id DESC LIMIT 1", (cid,)).fetchone()
     decididos = con.execute("SELECT COUNT(DISTINCT contrato) FROM decisiones").fetchone()[0]
+    kpis = _kpis_cartera() | {"en_cola": int(metricas.get("en_cola", 0))}
     return {"corrida_id": cid, "corte": CORTE_FINAL.isoformat(), "metricas": metricas,
-            "corrida_previa": previa[0] if previa else None, "decididos": decididos}
+            "kpis": kpis, "corrida_previa": previa[0] if previa else None, "decididos": decididos}
 
 
 TAMANOS = (10, 25, 50)
@@ -67,7 +89,7 @@ TAMANOS = (10, 25, 50)
 
 @app.get("/api/cola")
 def cola(pagina: int = 1, tamano: int = 25, caso: str | None = None, todos: bool = False,
-         pendientes_solo: bool = False):
+         pendientes_solo: bool = False, buscar: str | None = None):
     """Cola paginada. `total` y `conteo_casos` se calculan sobre la cola completa (sin paginar)."""
     if tamano not in TAMANOS:
         raise HTTPException(422, f"tamano debe ser uno de {TAMANOS}")
@@ -80,6 +102,10 @@ def cola(pagina: int = 1, tamano: int = 25, caso: str | None = None, todos: bool
     if caso:
         base += " AND caso = ?"
         args.append(caso)
+    if buscar and buscar.strip():
+        q = f"%{buscar.strip().upper()}%"
+        base += " AND (UPPER(contrato) LIKE ? OR UPPER(ficha) LIKE ?)"
+        args += [q, q]
     if pendientes_solo and decididos:
         base += f" AND contrato NOT IN ({','.join('?' * len(decididos))})"
         args += sorted(decididos)
@@ -276,3 +302,19 @@ def csv():
     if not ruta.exists():
         correr()
     return FileResponse(ruta, media_type="text/csv", filename="pulso_predicciones.csv")
+
+
+@app.get("/api/predicciones_cuota.csv")
+def csv_cuota():
+    ruta = DATA / "predicciones_cuota.csv"
+    if not ruta.exists():
+        correr()
+    return FileResponse(ruta, media_type="text/csv", filename="predicciones_cuota.csv")
+
+
+@app.get("/api/predicciones_contrato.csv")
+def csv_contrato():
+    ruta = DATA / "predicciones_contrato.csv"
+    if not ruta.exists():
+        correr()
+    return FileResponse(ruta, media_type="text/csv", filename="predicciones_contrato.csv")

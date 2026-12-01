@@ -13,7 +13,9 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from datetime import date
 
+from .config import FIN_SEMANA_NUEVA, INICIO_SEMANA_NUEVA
 from .sincronizar import Sincronizador, pendientes
 
 
@@ -23,14 +25,21 @@ def main():
     ap.add_argument("--hebras", type=int, default=None, help="por defecto MTK_HEBRAS")
     ap.add_argument("--limite", type=int, default=None)
     ap.add_argument("--codigo", action="append", help="una o más unidades concretas")
+    ap.add_argument("--desde", type=str, default=None, help="YYYY-MM-DD (descarga incremental por rango)")
+    ap.add_argument("--hasta", type=str, default=None, help="YYYY-MM-DD (descarga incremental por rango)")
+    ap.add_argument("--semana-nueva", action="store_true", help="atajo: solo 2026-11-01..2026-11-08")
+    ap.add_argument("--solo-plantilla", action="store_true", help="prioriza las 351 unidades del Entregable 2")
     ap.add_argument("--sin-recalcular", action="store_true")
     ap.add_argument("--informe", help="escribe las métricas finales en este JSON")
     a = ap.parse_args()
 
+    desde = INICIO_SEMANA_NUEVA if a.semana_nueva else (date.fromisoformat(a.desde) if a.desde else None)
+    hasta = FIN_SEMANA_NUEVA if a.semana_nueva else (date.fromisoformat(a.hasta) if a.hasta else None)
+
     from .correr import correr
-    codigos = pendientes(a.limite, a.codigo) if a.codigo else pendientes(a.limite)
+    codigos = pendientes(a.limite, a.codigo, desde=desde, hasta=hasta, solo_plantilla=a.solo_plantilla)
     s = Sincronizador(al_terminar=None if a.sin_recalcular else correr)
-    s.iniciar(codigos, rpm=a.rpm, hebras=a.hebras)
+    s.iniciar(codigos, rpm=a.rpm, hebras=a.hebras, desde=desde, hasta=hasta)
     time.sleep(0.5)
     try:
         while s.estado.activo:

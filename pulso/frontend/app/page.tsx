@@ -3,14 +3,18 @@
 import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
 import Cola from "@/components/Cola";
+import Dashboard from "@/components/Dashboard";
 import Ficha from "@/components/Ficha";
 import Politica from "@/components/Politica";
-import SincroGps, { useEstadoGps } from "@/components/SincroGps";
-import { FiltroCola, PaginaCola, Resumen, api, fecha, pct } from "@/lib/api";
+import { useEstadoGps } from "@/components/SincroGps";
+import { Caso, FiltroCola, PaginaCola, Resumen, api } from "@/lib/api";
 
-const FILTRO_INICIAL: FiltroCola = { pagina: 1, tamano: 25, caso: null, soloPendientes: false };
+type Seccion = "dashboard" | "cobranza";
+
+const FILTRO_INICIAL: FiltroCola = { pagina: 1, tamano: 25, caso: null, soloPendientes: false, buscar: "" };
 
 export default function Inicio() {
+  const [seccion, setSeccion] = useState<Seccion>("dashboard");
   const [resumen, setResumen] = useState<Resumen | null>(null);
   const [cola, setCola] = useState<PaginaCola | null>(null);
   const [filtro, setFiltro] = useState<FiltroCola>(FILTRO_INICIAL);
@@ -22,12 +26,12 @@ export default function Inicio() {
     try {
       const [r, c] = await Promise.all([api.resumen(), api.cola(filtro)]);
       if (!c || !Array.isArray(c.items)) {
-        throw new Error("La API respondió la cola en un formato antiguo. Reinicia el backend para cargar la versión nueva");
+        throw new Error("La API respondió en un formato antiguo. Reinicia el backend para cargar la versión nueva");
       }
       setResumen(r);
       setCola(c);
       setError(null);
-      setSeleccionado((s) => s ?? c.items[0]?.contrato ?? null);
+      setSeleccionado((s) => (s && c.items.some((x) => x.contrato === s) ? s : c.items[0]?.contrato ?? null));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -39,94 +43,176 @@ export default function Inicio() {
   }, [cargar]);
 
   const gps = useEstadoGps(cargar);
-  const m = resumen?.metricas;
+
+  function irACobranza(caso: Caso | null = null) {
+    setFiltro({ ...FILTRO_INICIAL, caso });
+    setSeccion("cobranza");
+  }
 
   return (
-    <div className="min-h-dvh lg:h-dvh flex flex-col">
-      <header className="bg-marino text-blanco">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5 lg:px-8 py-3">
-          <Image src="/millenniummobility.png" alt="Millennium Mobility" width={168} height={94}
-            className="h-9 w-auto" preload />
-          <div className="flex items-baseline gap-3 border-l border-white/25 pl-6">
-            <h1 className="ancho text-2xl font-bold tracking-tight">Pulso</h1>
-            {resumen && (
-              <span className="text-sm text-cielo hidden sm:inline">
-                Cola del lunes {fecha(nextDay(resumen.corte), false)}, con datos al {fecha(resumen.corte, false)}
-              </span>
-            )}
-          </div>
-          <nav className="ml-auto flex items-center gap-2" aria-label="Acciones">
-            <a href={api.csv} className="text-sm px-3 py-1.5 rounded border border-white/40 hover:bg-white/10">
-              Descargar CSV
-            </a>
-            <button onClick={() => setPolitica(true)}
-              className="text-sm px-3 py-1.5 rounded bg-ambar text-marino font-semibold">
-              Editar política
-            </button>
-          </nav>
+    <div className="min-h-dvh lg:h-dvh flex flex-col lg:flex-row bg-[#F4F7FB] text-[#13243E]">
+      {/* Barra lateral (sin apartado de "Configuración") */}
+      <aside className="bg-[#13243E] text-white lg:w-60 shrink-0 flex flex-row lg:flex-col items-center lg:items-stretch justify-between px-4 py-3 lg:py-6 gap-4">
+        <div className="flex items-center lg:flex-col lg:items-start gap-3 lg:px-2">
+          <Image
+            src="/millenniummobility.png"
+            alt="Millennium Mobility"
+            width={150}
+            height={84}
+            className="h-8 lg:h-9 w-auto"
+            preload
+          />
+          <span className="text-xs uppercase tracking-widest text-sky-300 font-semibold hidden sm:inline">
+            PULSO · Cobranza
+          </span>
         </div>
-        {m && (
-          <p className="px-5 lg:px-8 pb-3 text-[15px] max-w-5xl leading-snug">
-            Del {m.porcentaje_cola} % de contratos con más riesgo, PULSO anticipó{" "}
-            <b className="ancho text-ambar">{pct(m.captura_pulso)}</b> de los atrasos de 7+ días; solo con pagos
-            se anticipa <b className="ancho">{pct(m.captura_base)}</b>.{" "}
-            <span className="text-cielo">Validado con el corte del {fecha(m.corte_validacion, false)}.</span>
-          </p>
-        )}
-        <div className="px-5 lg:px-8 pb-3">
-          <SincroGps gps={gps} />
-        </div>
-      </header>
 
-      {error ? (
-        <main className="p-10 max-w-prose">
-          <h2 className="ancho text-2xl font-bold">La API no responde</h2>
-          <p className="mt-3">{error}.</p>
-          <p className="mt-3">
-            Inicia el backend con <code className="bg-cielo-10 px-1.5 rounded">uvicorn app.main:app --port 8000</code> dentro de
-            <code className="bg-cielo-10 px-1.5 rounded">pulso/backend</code> y vuelve a cargar.
-          </p>
-          <button onClick={cargar} className="mt-5 px-4 py-2 rounded bg-ambar font-semibold">Reintentar</button>
-        </main>
-      ) : (
-        <main className="flex-1 min-h-0 grid lg:grid-cols-[minmax(340px,420px)_1fr]">
-          <div className="flex flex-col min-h-0 border-r border-marino-15 max-lg:max-h-[50dvh]">
-            <div className="px-5 py-3 flex items-baseline justify-between border-b border-marino-15">
-              <h2 className="font-semibold">Contactar esta semana</h2>
-              <span className="text-sm text-marino-60">
-                {cola ? `${cola.pendientes} por decidir de ${cola.total_cola}` : ""}
-              </span>
+        <nav className="flex lg:flex-col gap-1.5 lg:mt-6 lg:flex-1" aria-label="Navegación principal">
+          <NavItem
+            activo={seccion === "dashboard"}
+            onClick={() => setSeccion("dashboard")}
+            icono={
+              <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <rect x="3" y="3" width="7" height="7" rx="1" />
+                <rect x="14" y="3" width="7" height="7" rx="1" />
+                <rect x="3" y="14" width="7" height="7" rx="1" />
+                <rect x="14" y="14" width="7" height="7" rx="1" />
+              </svg>
+            }
+          >
+            Dashboard
+          </NavItem>
+          <NavItem
+            activo={seccion === "cobranza"}
+            onClick={() => setSeccion("cobranza")}
+            icono={
+              <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M18 20V10M12 20V4M6 20v-6" strokeLinecap="round" />
+              </svg>
+            }
+          >
+            Cobranza
+          </NavItem>
+        </nav>
+
+        <div className="hidden lg:block pt-4 border-t border-white/10">
+          <button
+            onClick={() => setPolitica(true)}
+            className="w-full text-left text-xs font-medium px-3 py-2 rounded-lg text-sky-200 hover:bg-white/10 transition-colors"
+          >
+            Reglas de política
+          </button>
+        </div>
+      </aside>
+
+      {/* Contenido principal */}
+      <div className="flex-1 min-w-0 lg:overflow-y-auto">
+        {error ? (
+          <main className="p-10 max-w-prose">
+            <h2 className="text-2xl font-bold text-[#13243E]">La API no responde</h2>
+            <p className="mt-3 text-slate-600">{error}.</p>
+            <button
+              onClick={cargar}
+              className="mt-5 px-4 py-2 rounded-lg bg-[#1D4ED8] text-white font-semibold"
+            >
+              Reintentar
+            </button>
+          </main>
+        ) : !resumen ? (
+          <main className="p-10 text-sm text-slate-500">Cargando PULSO…</main>
+        ) : seccion === "dashboard" ? (
+          <Dashboard
+            resumen={resumen}
+            cola={cola}
+            gps={gps}
+            onIrCobranza={irACobranza}
+            onAbrirPolitica={() => setPolitica(true)}
+          />
+        ) : (
+          <main className="p-5 lg:p-7 max-w-7xl mx-auto flex flex-col lg:h-full gap-5">
+            <header className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div>
+                <h1 className="text-2xl font-bold text-[#13243E] tracking-tight">Panel de Cobranza</h1>
+                <p className="text-sm text-slate-500 mt-0.5">
+                  Revisa los contratos priorizados y aprueba la gestión sugerida.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={api.csvCuota}
+                  className="text-sm font-medium px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-[#13243E] hover:bg-slate-50 shadow-xs"
+                >
+                  Exportar CSV
+                </a>
+                <button
+                  onClick={() => setPolitica(true)}
+                  className="text-sm font-semibold px-3.5 py-2 rounded-lg bg-[#FFC400] text-[#13243E] hover:bg-[#f2ba00]"
+                >
+                  Política
+                </button>
+              </div>
+            </header>
+
+            <div className="flex-1 min-h-0 grid lg:grid-cols-[340px_1fr] gap-5">
+              {cola ? (
+                <Cola
+                  datos={cola}
+                  seleccionado={seleccionado}
+                  onSeleccionar={setSeleccionado}
+                  filtro={filtro}
+                  onFiltro={setFiltro}
+                />
+              ) : (
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 text-sm text-slate-400">
+                  Cargando cola…
+                </div>
+              )}
+
+              <div className="lg:overflow-y-auto min-h-0">
+                {seleccionado ? (
+                  <Ficha
+                    key={`${seleccionado}-${resumen.corrida_id}`}
+                    contrato={seleccionado}
+                    onDecidido={cargar}
+                    gpsOcupado={!!gps.estado?.activo}
+                    onTraerGps={() => gps.sincronizarContrato(seleccionado)}
+                  />
+                ) : (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-8 text-sm text-slate-500">
+                    Selecciona un contrato de la lista para ver su información.
+                  </div>
+                )}
+              </div>
             </div>
-            {resumen && cola ? (
-              <Cola datos={cola} seleccionado={seleccionado} onSeleccionar={setSeleccionado}
-                filtro={filtro} onFiltro={setFiltro} />
-            ) : (
-              <p className="p-5 text-marino-60">Cargando la cola…</p>
-            )}
-          </div>
-          <div className="lg:overflow-y-auto min-h-0">
-            {seleccionado ? (
-              <Ficha
-                key={`${seleccionado}-${resumen?.corrida_id}`}
-                contrato={seleccionado}
-                onDecidido={cargar}
-                gpsOcupado={!!gps.estado?.activo}
-                onTraerGps={() => gps.sincronizarContrato(seleccionado)}
-              />
-            ) : (
-              <p className="p-10 text-marino-60">{resumen ? "Elige un contrato de la cola para ver su ficha." : "Cargando la cola…"}</p>
-            )}
-          </div>
-        </main>
-      )}
+          </main>
+        )}
+      </div>
 
       <Politica abierto={politica} onCerrar={() => setPolitica(false)} onAplicada={cargar} />
     </div>
   );
 }
 
-function nextDay(iso: string) {
-  const d = new Date(iso + "T00:00:00");
-  d.setDate(d.getDate() + 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function NavItem({
+  activo,
+  onClick,
+  icono,
+  children,
+}: {
+  activo: boolean;
+  onClick: () => void;
+  icono: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      aria-current={activo ? "page" : undefined}
+      className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors
+        ${activo ? "bg-[#1D4ED8] text-white shadow-xs" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}
+    >
+      {icono}
+      <span>{children}</span>
+    </button>
+  );
 }

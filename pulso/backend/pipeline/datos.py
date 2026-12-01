@@ -85,17 +85,29 @@ def etiqueta(cuotas: pd.DataFrame, umbral_dias: int, corte_etiquetas: date = COR
     return y
 
 
+def contratos_en_mora_al_corte(cuotas: pd.DataFrame, corte: date, dias: int = 7) -> set[str]:
+    """Regla exacta del Entregable 2: contratos que al `corte` tenían al menos una cuota
+    con fecha esperada <= corte - dias sin completar, incluidas las marcadas como 'Refinanciada'.
+    """
+    c = pd.Timestamp(corte)
+    limite = c - pd.Timedelta(days=dias)
+    comp = cuotas["completada"].where(cuotas["completada"] <= c)
+    en_mora = (cuotas["vence"] <= limite) & comp.isna()
+    return set(cuotas.loc[en_mora, "contrato"].unique())
+
+
 # ---------- GPS ----------
 
-def cargar_gps_diario() -> pd.DataFrame:
+def cargar_gps_diario(hasta: date | None = None) -> pd.DataFrame:
     """Una fila por unidad y día descargado del API. Días no descargados no aparecen (≠ 0 km).
 
     Los campos que una caché antigua no tiene quedan como NaN (sin dato), nunca como 0.
+    Por defecto `hasta` es CORTE_FINAL (1 nov); pasar FIN_GPS para incluir la semana nueva (Entregable 2).
     """
     from . import almacen
 
     almacen.importar_pendientes()
-    return almacen.leer()  # solo días <= corte
+    return almacen.leer(hasta=hasta)
 
 
 def dias_entre(a: date, b: date):

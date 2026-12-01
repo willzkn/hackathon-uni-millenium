@@ -416,6 +416,61 @@ def _escribir(ruta, contenido: dict):
     tmp.replace(ruta)  # escritura atómica: un corte no deja un archivo a medias
 
 
+def tiene_rango(codigo: str, desde: date, hasta: date) -> bool:
+    """True si ya están guardados en SQLite (o caché) todos los días de [desde, hasta]."""
+    from . import almacen
+    desde = max(desde, INICIO_GPS)
+    hasta = min(hasta, FIN_GPS)
+    esperados = {(desde + timedelta(days=i)).isoformat() for i in range((hasta - desde).days + 1)}
+    ya = almacen.dias_guardados(codigo)
+    if esperados.issubset(ya):
+        return True
+    if ruta_cache(codigo).exists():
+        ya |= set(leer_cache(codigo).keys())
+        return esperados.issubset(ya)
+    return False
+
+
+def descargar_rango(cliente: ClienteTracker, codigo: str, desde: date, hasta: date,
+                    forzar: bool = False) -> dict[str, dict]:
+    """Descarga incremental SOLO los días faltantes en [desde, hasta] sin re-descargar ni borrar
+    días previos (p. ej. consulta solo la semana nueva 1-8 nov sin volver a pedir sep-oct).
+    """
+    from . import almacen
+
+    desde = max(desde, INICIO_GPS)
+    hasta = min(hasta, FIN_GPS)
+    ruta = ruta_cache(codigo)
+    parcial = ruta_parcial(codigo)
+    ya: dict[str, dict] = {}
+    if not forzar:
+        if ruta.exists():
+            ya.update(leer_cache(codigo))
+        if parcial.exists():
+            ya.update(json.loads(parcial.read_text(encoding="utf-8")).get("dias", {}))
+        # También respeta días ya guardados en SQLite para evitar llamadas repetidas
+        for d in almacen.dias_guardados(codigo):
+            ya.setdefault(d, {})
+    avance = {k: v for k, v in ya.items() if v}
+    con = almacen.conectar()
+    try:
+        def al_recibir(parte: dict[str, dict]):
+            avance.update(parte)
+            _escribir(parcial, {"version": VERSION_CACHE, "dias": avance})
+            almacen.guardar_dias(con, codigo, parte)
+
+        dias = cliente.historial(codigo, desde, hasta, ya=ya, al_recibir=al_recibir)
+        # Si ya existía caché completa de la unidad, actualízala con los días nuevos sin perder sep-oct
+        if ruta.exists():
+            fusion = {**leer_cache(codigo), **{k: v for k, v in dias.items() if v}}
+            _escribir(ruta, {"version": VERSION_CACHE, "dias": fusion})
+            almacen.guardar_unidad(con, codigo, fusion, VERSION_CACHE)
+            parcial.unlink(missing_ok=True)
+    finally:
+        con.close()
+    return dias
+
+
 def descargar_unidad(cliente: ClienteTracker, codigo: str, forzar: bool = False) -> dict[str, dict]:
     """Trae todo el periodo del reto para una unidad y lo guarda resumido.
 

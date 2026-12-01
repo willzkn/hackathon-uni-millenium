@@ -1,6 +1,7 @@
 "use client";
 
-import { Caso, FiltroCola, PaginaCola, TAMANOS, fecha } from "@/lib/api";
+import { useState } from "react";
+import { Caso, FiltroCola, PaginaCola, fecha } from "@/lib/api";
 
 const NOMBRE: Record<Caso, string> = {
   auto_quieto: "Auto quieto",
@@ -10,39 +11,32 @@ const NOMBRE: Record<Caso, string> = {
   sano: "Sano",
 };
 
-/** Cada caso tiene forma propia, no solo color: se distingue también en blanco y negro. */
-export function MarcaCaso({ caso, size = 12 }: { caso: Caso; size?: number }) {
-  const s = size;
-  const comun = { width: s, height: s, viewBox: "0 0 12 12", "aria-hidden": true } as const;
-  switch (caso) {
-    case "auto_quieto":
-      return <svg {...comun}><rect x="1" y="1" width="10" height="10" rx="1.5" fill="var(--ambar)" stroke="var(--marino)" strokeWidth="1.2" /></svg>;
-    case "gps_silencio":
-      return <svg {...comun}><circle cx="6" cy="6" r="4.6" fill="none" stroke="var(--marino)" strokeWidth="1.4" strokeDasharray="2 1.6" /></svg>;
-    case "rueda_no_paga":
-      return <svg {...comun}><path d="M6 1.2 11 10.6H1Z" fill="var(--marino)" /></svg>;
-    case "deriva_pago":
-      return <svg {...comun}><path d="M1 9.5 5 5.5l2 2L11 3" fill="none" stroke="var(--marino)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
-    default:
-      return <svg {...comun}><circle cx="6" cy="6" r="4.6" fill="var(--cielo)" stroke="var(--marino)" strokeWidth="1" /></svg>;
-  }
-}
-
-function Movimiento({ actual, previo }: { actual: number; previo: number | null }) {
-  if (previo == null || previo === actual) return null;
-  const sube = previo > actual;
+/** Marca visual accesible por caso. */
+export function MarcaCaso({ caso, size = 10 }: { caso: Caso; size?: number }) {
+  const color =
+    caso === "sano"
+      ? "bg-emerald-500"
+      : caso === "gps_silencio"
+        ? "bg-sky-400"
+        : caso === "auto_quieto"
+          ? "bg-orange-500"
+          : caso === "rueda_no_paga"
+            ? "bg-amber-500"
+            : "bg-blue-600";
   return (
     <span
-      className={`ancho text-[11px] font-semibold px-1 rounded-sm ${sube ? "bg-ambar text-marino" : "text-marino-60"}`}
-      title={`Antes estaba en el puesto ${previo}`}
-    >
-      {sube ? "▲" : "▼"}
-      {Math.abs(previo - actual)}
-    </span>
+      className={`inline-block rounded-full shrink-0 ${color}`}
+      style={{ width: size, height: size }}
+      aria-hidden
+    />
   );
 }
 
-const ETIQUETA_DECISION = { aprobada: "Aprobada", editada: "Editada y aprobada", descartada: "Descartada" };
+function colorBarra(prob: number) {
+  if (prob >= 0.7) return "bg-amber-500";
+  if (prob >= 0.4) return "bg-blue-600";
+  return "bg-emerald-500";
+}
 
 export default function Cola({
   datos,
@@ -57,122 +51,143 @@ export default function Cola({
   filtro: FiltroCola;
   onFiltro: (f: FiltroCola) => void;
 }) {
+  const [busqueda, setBusqueda] = useState(filtro.buscar ?? "");
   const visibles = datos.items;
   const conteo = datos.conteo_casos;
   const cambiar = (p: Partial<FiltroCola>) => onFiltro({ ...filtro, pagina: 1, ...p });
 
   return (
-    <section aria-label="Cola priorizada" className="flex flex-col min-h-0">
-      <div className="px-5 pt-4 pb-3 border-b border-marino-15 space-y-3">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por caso">
-          <Filtro activo={filtro.caso === null} onClick={() => cambiar({ caso: null })}>
-            Todos <b className="ancho">{datos.total_cola}</b>
-          </Filtro>
-          {(Object.keys(NOMBRE) as Caso[]).filter((c) => conteo[c]).map((c) => (
-            <Filtro key={c} activo={filtro.caso === c} onClick={() => cambiar({ caso: c })}>
-              <MarcaCaso caso={c} /> {NOMBRE[c]} <b className="ancho">{conteo[c]}</b>
-            </Filtro>
-          ))}
+    <section
+      aria-label="Cola priorizada"
+      className="flex flex-col min-h-0 bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden"
+    >
+      {/* Buscador y filtros simples */}
+      <div className="p-4 border-b border-slate-100 space-y-3">
+        <div className="relative">
+          <svg
+            className="size-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.3-4.3" strokeLinecap="round" />
+          </svg>
+          <input
+            type="search"
+            value={busqueda}
+            onChange={(e) => {
+              const v = e.target.value;
+              setBusqueda(v);
+              cambiar({ buscar: v });
+            }}
+            placeholder="Buscar por contrato o unidad..."
+            className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-50/70 text-[#13243E] placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none transition-colors"
+          />
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <label className="flex items-center gap-2 text-sm text-marino-60 cursor-pointer w-fit">
-            <input type="checkbox" checked={filtro.soloPendientes}
-              onChange={(e) => cambiar({ soloPendientes: e.target.checked })} className="accent-marino size-4" />
-            Ocultar los que ya decidí
-          </label>
-          <label className="flex items-center gap-2 text-sm text-marino-60">
-            Ver
-            <select
-              value={filtro.tamano}
-              onChange={(e) => cambiar({ tamano: Number(e.target.value) as FiltroCola["tamano"] })}
-              className="border border-marino-15 rounded px-1.5 py-0.5 text-marino bg-blanco"
-            >
-              {TAMANOS.map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
-            por página
-          </label>
+
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por caso">
+          <Pill activo={filtro.caso === null && !filtro.soloPendientes} onClick={() => cambiar({ caso: null, soloPendientes: false })}>
+            Todos <span className="opacity-80">{datos.total_cola}</span>
+          </Pill>
+          <Pill activo={filtro.soloPendientes} onClick={() => cambiar({ soloPendientes: !filtro.soloPendientes })}>
+            Pendientes <span className="opacity-80">{datos.pendientes}</span>
+          </Pill>
+          {(Object.keys(NOMBRE) as Caso[])
+            .filter((c) => conteo[c])
+            .map((c) => (
+              <Pill key={c} activo={filtro.caso === c} onClick={() => cambiar({ caso: filtro.caso === c ? null : c })}>
+                {NOMBRE[c]} <span className="opacity-80">{conteo[c]}</span>
+              </Pill>
+            ))}
         </div>
       </div>
 
-      <ol className="overflow-y-auto flex-1 min-h-0">
+      {/* Lista de contratos */}
+      <ol className="overflow-y-auto flex-1 min-h-0 divide-y divide-slate-100">
         {visibles.length === 0 && (
-          <li className="p-8 text-marino-60">
-            No queda ningún contrato con este filtro. Quita el filtro para ver toda la cola.
+          <li className="p-8 text-sm text-center text-slate-500">
+            No se encontraron contratos con este filtro.
           </li>
         )}
         {visibles.map((i) => {
           const activo = i.contrato === seleccionado;
+          const pctRiesgo = Math.min(99, Math.round(i.probabilidad * 100));
           return (
             <li key={i.contrato}>
               <button
                 onClick={() => onSeleccionar(i.contrato)}
                 aria-current={activo}
-                className={`w-full text-left grid grid-cols-[2.75rem_1fr_auto] gap-x-3 px-5 py-3 border-b border-marino-8 transition-colors
-                  ${activo ? "bg-cielo-10 shadow-[inset_4px_0_0_var(--ambar)]" : "hover:bg-marino-8"}
-                  ${i.decision ? "opacity-55" : ""}`}
+                className={`w-full text-left flex items-center gap-3 px-4 py-3.5 transition-colors relative
+                  ${activo ? "bg-blue-50/80" : "hover:bg-slate-50"}
+                  ${i.decision ? "opacity-60" : ""}`}
               >
-                <span className="ancho text-2xl font-semibold leading-none pt-0.5 text-marino">{i.rango}</span>
-                <span className="min-w-0">
-                  <span className="flex items-center gap-2">
-                    <span className="font-semibold">{i.contrato}</span>
-                    <Movimiento actual={i.rango} previo={i.rango_previo} />
-                  </span>
-                  <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-marino-60 mt-0.5 whitespace-nowrap">
-                    <MarcaCaso caso={i.caso} /> {i.caso_nombre}
+                {activo && <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r bg-[#1D4ED8]" aria-hidden />}
+                <span className="w-6 text-sm font-bold text-slate-400 tabular-nums shrink-0">{i.rango}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <MarcaCaso caso={i.caso} size={8} />
+                    <span className="font-bold text-sm text-[#13243E] truncate">{i.contrato}</span>
                     {i.decision && (
-                      <span className="ml-1 text-xs border border-marino-15 rounded px-1.5">
-                        {ETIQUETA_DECISION[i.decision.decision]}
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">
+                        {i.decision.decision}
                       </span>
                     )}
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5 truncate">{i.caso_nombre}</p>
+                  <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${colorBarra(i.probabilidad)}`}
+                      style={{ width: `${Math.max(8, pctRiesgo)}%` }}
+                    />
+                  </div>
+                </div>
+                <div className="text-right shrink-0 pl-2">
+                  <span className="block text-sm font-bold text-[#13243E] tabular-nums">{pctRiesgo} %</span>
+                  <span className="block text-[11px] text-slate-400 mt-0.5">
+                    Vence: {fecha(i.vence, false)}
                   </span>
-                  <span className="carril mt-2 block" role="img" aria-label={`Riesgo ${Math.round(i.probabilidad * 100)} %`}>
-                    <span style={{ width: `${i.probabilidad * 100}%` }} />
-                  </span>
-                </span>
-                <span className="text-right">
-                  <span className="ancho block text-lg font-semibold leading-none">
-                    {Math.min(99, Math.round(i.probabilidad * 100))}<span className="text-xs font-normal"> %</span>
-                  </span>
-                  <span className="block text-xs text-marino-60 mt-1.5">vence {fecha(i.vence)}</span>
-                </span>
+                </div>
               </button>
             </li>
           );
         })}
       </ol>
 
-      {datos.paginas > 1 && (
-        <nav aria-label="Páginas de la cola" className="flex items-center justify-between gap-2 px-5 py-2.5 border-t border-marino-15 text-sm">
-          <button
-            onClick={() => onFiltro({ ...filtro, pagina: datos.pagina - 1 })}
-            disabled={datos.pagina <= 1}
-            className="px-2.5 py-1 rounded border border-marino-15 disabled:opacity-40 hover:border-marino"
-          >
-            Anterior
-          </button>
-          <span className="text-marino-60">
-            Página {datos.pagina} de {datos.paginas}, {datos.total} contratos
-          </span>
-          <button
-            onClick={() => onFiltro({ ...filtro, pagina: datos.pagina + 1 })}
-            disabled={datos.pagina >= datos.paginas}
-            className="px-2.5 py-1 rounded border border-marino-15 disabled:opacity-40 hover:border-marino"
-          >
-            Siguiente
-          </button>
-        </nav>
-      )}
+      {/* Paginación compacta */}
+      <nav aria-label="Páginas de la cola" className="flex items-center justify-center gap-3 px-4 py-2.5 border-t border-slate-100 bg-slate-50/50 text-xs text-slate-600">
+        <button
+          onClick={() => onFiltro({ ...filtro, pagina: datos.pagina - 1 })}
+          disabled={datos.pagina <= 1}
+          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 hover:bg-slate-50"
+          aria-label="Página anterior"
+        >
+          ‹
+        </button>
+        <span className="tabular-nums font-medium">
+          {datos.pagina} de {datos.paginas} ({datos.total})
+        </span>
+        <button
+          onClick={() => onFiltro({ ...filtro, pagina: datos.pagina + 1 })}
+          disabled={datos.pagina >= datos.paginas}
+          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white disabled:opacity-40 hover:bg-slate-50"
+          aria-label="Página siguiente"
+        >
+          ›
+        </button>
+      </nav>
     </section>
   );
 }
 
-function Filtro({ activo, onClick, children }: { activo: boolean; onClick: () => void; children: React.ReactNode }) {
+function Pill({ activo, onClick, children }: { activo: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       onClick={onClick}
       aria-pressed={activo}
-      className={`inline-flex items-center gap-1.5 text-sm px-2.5 py-1 rounded-full border transition-colors
-        ${activo ? "bg-ambar border-marino" : "border-marino-15 hover:border-marino"}`}
+      className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full transition-colors
+        ${activo ? "bg-[#1D4ED8] text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"}`}
     >
       {children}
     </button>

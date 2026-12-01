@@ -93,19 +93,21 @@ def dias_con_senal(w: pd.DataFrame) -> float:
     return max(len(w) * 24 - float(w["horas_silencio"].sum()), 0.0) / 24
 
 
-def _uso(gps: pd.DataFrame, estado: pd.DataFrame, corte: date, politica: dict) -> pd.DataFrame:
-    c = pd.Timestamp(corte)
+def _uso(gps: pd.DataFrame, estado: pd.DataFrame, corte: date, politica: dict,
+         corte_gps: date | None = None) -> pd.DataFrame:
+    c_pagos = pd.Timestamp(corte)
+    c_gps = pd.Timestamp(corte_gps or corte)
     pu = politica["uso"]
     filas = []
-    gps = gps[gps["dia"] <= c]
+    gps = gps[gps["dia"] <= c_gps]
     por_codigo = dict(tuple(gps.groupby("codigo")))
-    hist = estado[estado["vence"] <= c]
+    hist = estado[estado["vence"] <= c_pagos]
     for codigo, hist_u in hist.groupby("codigo"):
         g = por_codigo.get(codigo, gps.iloc[0:0])
         umbral_km, umbral_h = _umbral_personal(g, hist_u, corte, pu["semanas_minimas_puntuales"])
         fila = {"codigo": codigo, "umbral_km_dia": umbral_km, "umbral_horas_dia": umbral_h}
         for n in (7, 14):
-            w = g[g["dia"] > c - pd.Timedelta(days=n)]
+            w = g[g["dia"] > c_gps - pd.Timedelta(days=n)]
             dias = len(w)
             fila[f"dias_gps{n}"] = dias
             # Las horas en silencio no cuentan como días de uso: se normaliza por horas con señal.
@@ -128,7 +130,8 @@ def _uso(gps: pd.DataFrame, estado: pd.DataFrame, corte: date, politica: dict) -
     return pd.DataFrame(filas)
 
 
-def construir(cuotas: pd.DataFrame, gps: pd.DataFrame, corte: date, politica: dict) -> pd.DataFrame:
+def construir(cuotas: pd.DataFrame, gps: pd.DataFrame, corte: date, politica: dict,
+              corte_gps: date | None = None) -> pd.DataFrame:
     """Tabla de variables para las cuotas que vencen en la ventana posterior al corte."""
     ventana = politica["alerta"]["ventana_dias"]
     c = pd.Timestamp(corte)
@@ -138,7 +141,7 @@ def construir(cuotas: pd.DataFrame, gps: pd.DataFrame, corte: date, politica: di
     objetivo["pago_adelantado"] = objetivo["primer_pago"].notna().astype(float)
     tabla = objetivo[["contrato", "codigo", "n_cuota", "vence", "dias_hasta_venc", "pago_adelantado"]] \
         .merge(resumen, left_on="contrato", right_index=True, how="left") \
-        .merge(_uso(gps, estado, corte, politica), on="codigo", how="left")
+        .merge(_uso(gps, estado, corte, politica, corte_gps=corte_gps), on="codigo", how="left")
     tabla["gps_disponible"] = tabla["gps_disponible"].fillna(0.0)
     tabla["corte"] = c
     return tabla.reset_index(drop=True)
