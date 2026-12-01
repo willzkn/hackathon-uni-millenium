@@ -8,15 +8,19 @@ import Ficha from "@/components/Ficha";
 import Politica from "@/components/Politica";
 import { useEstadoGps } from "@/components/SincroGps";
 import { Caso, FiltroCola, PaginaCola, Resumen, api } from "@/lib/api";
+import logo from "@/assets/img/millenniummobility.png";
 
 type Seccion = "dashboard" | "cobranza";
 
-const FILTRO_INICIAL: FiltroCola = { pagina: 1, tamano: 25, caso: null, soloPendientes: false, buscar: "" };
+const FILTRO_INICIAL: FiltroCola = { pagina: 1, tamano: 25, casos: [], soloPendientes: false, buscar: "" };
+/** El Dashboard siempre lee la cola completa, sin los filtros que el usuario dejó en Cobranza. */
+const FILTRO_DASHBOARD: FiltroCola = { ...FILTRO_INICIAL, tamano: 10 };
 
 export default function Inicio() {
   const [seccion, setSeccion] = useState<Seccion>("dashboard");
   const [resumen, setResumen] = useState<Resumen | null>(null);
   const [cola, setCola] = useState<PaginaCola | null>(null);
+  const [colaDashboard, setColaDashboard] = useState<PaginaCola | null>(null);
   const [filtro, setFiltro] = useState<FiltroCola>(FILTRO_INICIAL);
   const [seleccionado, setSeleccionado] = useState<string | null>(null);
   const [politica, setPolitica] = useState(false);
@@ -24,12 +28,13 @@ export default function Inicio() {
 
   const cargar = useCallback(async () => {
     try {
-      const [r, c] = await Promise.all([api.resumen(), api.cola(filtro)]);
-      if (!c || !Array.isArray(c.items)) {
+      const [r, c, d] = await Promise.all([api.resumen(), api.cola(filtro), api.cola(FILTRO_DASHBOARD)]);
+      if (!c || !Array.isArray(c.items) || !r?.kpis?.ventana_desde || !Array.isArray(r.kpis.vencimientos)) {
         throw new Error("La API respondió en un formato antiguo. Reinicia el backend para cargar la versión nueva");
       }
       setResumen(r);
       setCola(c);
+      setColaDashboard(d);
       setError(null);
       setSeleccionado((s) => (s && c.items.some((x) => x.contrato === s) ? s : c.items[0]?.contrato ?? null));
     } catch (e) {
@@ -44,8 +49,9 @@ export default function Inicio() {
 
   const gps = useEstadoGps(cargar);
 
-  function irACobranza(caso: Caso | null = null) {
-    setFiltro({ ...FILTRO_INICIAL, caso });
+  function irACobranza(casos: Caso[] = [], contrato: string | null = null) {
+    setFiltro({ ...FILTRO_INICIAL, casos });
+    if (contrato) setSeleccionado(contrato);
     setSeccion("cobranza");
   }
 
@@ -55,7 +61,7 @@ export default function Inicio() {
       <aside className="bg-[#13243E] text-white lg:w-60 shrink-0 flex flex-row lg:flex-col items-center lg:items-stretch justify-between px-4 py-3 lg:py-6 gap-4">
         <div className="flex items-center lg:flex-col lg:items-start gap-3 lg:px-2">
           <Image
-            src="/millenniummobility.png"
+            src={logo}
             alt="Millennium Mobility"
             width={150}
             height={84}
@@ -123,13 +129,11 @@ export default function Inicio() {
         ) : seccion === "dashboard" ? (
           <Dashboard
             resumen={resumen}
-            cola={cola}
-            gps={gps}
+            cola={colaDashboard}
             onIrCobranza={irACobranza}
-            onAbrirPolitica={() => setPolitica(true)}
           />
         ) : (
-          <main className="p-5 lg:p-7 max-w-7xl mx-auto flex flex-col lg:h-full gap-5">
+          <main className="w-full p-5 lg:px-8 lg:py-5 flex flex-col lg:h-full gap-4">
             <header className="flex flex-wrap items-center justify-between gap-3 shrink-0">
               <div>
                 <h1 className="text-2xl font-bold text-[#13243E] tracking-tight">Panel de Cobranza</h1>
@@ -139,10 +143,11 @@ export default function Inicio() {
               </div>
               <div className="flex items-center gap-2">
                 <a
-                  href={api.csvCuota}
+                  href={api.csvCola}
+                  title="Descarga la cola tal como se ve: contrato, cuota, probabilidad, caso y decisión"
                   className="text-sm font-medium px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-[#13243E] hover:bg-slate-50 shadow-xs"
                 >
-                  Exportar CSV
+                  Exportar cola
                 </a>
                 <button
                   onClick={() => setPolitica(true)}
@@ -161,6 +166,7 @@ export default function Inicio() {
                   onSeleccionar={setSeleccionado}
                   filtro={filtro}
                   onFiltro={setFiltro}
+                  nombres={resumen.nombres_casos}
                 />
               ) : (
                 <div className="bg-white rounded-2xl border border-slate-200 p-6 text-sm text-slate-400">

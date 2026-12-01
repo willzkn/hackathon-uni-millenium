@@ -45,6 +45,8 @@ export interface Semana {
   horas_silencio: number | null;
   atraso: number | null;
   pagada: boolean | null;
+  vence: string | null;
+  refinanciada: boolean;
   futura: boolean;
   comentario: string;
 }
@@ -83,21 +85,38 @@ export interface Metricas {
   entregable_2?: MetricasE2;
 }
 
+export interface VencimientoDia {
+  dia: string;
+  etiqueta: string;
+  cuotas: number;
+  en_cola: number;
+}
+
+/** KPIs sobre la cartera activa (contratos con cuotas por vencer después del corte). */
 export interface KpisCartera {
   total_contratos: number;
+  contratos_fuera_cartera: number;
   pagos_al_dia: number;
   pagos_al_dia_pct: number;
-  en_riesgo_mora: number;
-  en_riesgo_pct: number;
-  por_vencer_7d: number;
+  en_mora: number;
+  en_mora_pct: number;
+  ventana_dias: number;
+  ventana_desde: string;
+  ventana_hasta: string;
+  cuotas_por_vencer: number;
+  contratos_por_vencer: number;
+  vencimientos: VencimientoDia[];
   en_cola: number;
+  cola_en_mora: number;
+  mora_fuera_cola: number;
 }
 
 export interface Resumen {
   corrida_id: number;
   corte: string;
   metricas: Metricas;
-  kpis?: KpisCartera;
+  kpis: KpisCartera;
+  nombres_casos: Partial<Record<Caso, string>>;
   corrida_previa: number | null;
   decididos: number;
 }
@@ -142,7 +161,8 @@ export const TAMANOS = [10, 25, 50] as const;
 export interface FiltroCola {
   pagina: number;
   tamano: (typeof TAMANOS)[number];
-  caso: Caso | null;
+  /** Vacío = todos los casos. */
+  casos: Caso[];
   soloPendientes: boolean;
   buscar?: string;
 }
@@ -169,7 +189,7 @@ export const api = {
   resumen: () => pedir<Resumen>("/api/resumen"),
   cola: (f: FiltroCola) => {
     const q = new URLSearchParams({ pagina: String(f.pagina), tamano: String(f.tamano) });
-    if (f.caso) q.set("caso", f.caso);
+    if (f.casos.length) q.set("caso", f.casos.join(","));
     if (f.soloPendientes) q.set("pendientes_solo", "true");
     if (f.buscar && f.buscar.trim()) q.set("buscar", f.buscar.trim());
     return pedir<PaginaCola>(`/api/cola?${q}`);
@@ -189,6 +209,7 @@ export const api = {
   gpsDetener: () => pedir<EstadoGps>("/api/gps/detener", { method: "POST" }),
   gpsContrato: (contrato: string) => pedir<EstadoGps>(`/api/contratos/${contrato}/gps`, { method: "POST" }),
   csv: `${API}/api/predicciones.csv`,
+  csvCola: `${API}/api/cola.csv`,
   csvCuota: `${API}/api/predicciones_cuota.csv`,
   csvContrato: `${API}/api/predicciones_contrato.csv`,
 };

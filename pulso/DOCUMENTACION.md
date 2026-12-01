@@ -109,9 +109,9 @@ Probado con Python 3.15 y Node.js 24 en Windows 10.
 hackathon-uni-millenium/
 ├─ PULSO.md                    propuesta de negocio y guion de la demo
 ├─ Api_Parametros.md           contrato del API de Millennium Tracker
-├─ millenniummobility.png      logo
-├─ prueba_gps.py               script inicial de prueba del API (una unidad, un día)
-├─ data/                       en .gitignore: Excel original y respuestas crudas de prueba
+├─ .env                        en .gitignore: MTK_TOKEN (ver pulso/backend/.env.example)
+├─ data/                       en .gitignore: Excel original, plantillas oficiales vacías y una
+│                              respuesta cruda del API que usan las pruebas
 └─ pulso/
    ├─ README.md                inicio rápido
    ├─ DOCUMENTACION.md         este documento
@@ -133,11 +133,15 @@ hackathon-uni-millenium/
    │  ├─ politica.yaml         reglas de negocio editables
    │  ├─ requirements.txt
    │  ├─ .env.example          variables de entorno (copiar a .env)
-   │  └─ data/                 en .gitignore: SQLite, caché GPS, CSV de predicciones
+   │  └─ data/                 en .gitignore: SQLite, caché GPS y entregables
+   │                           (plantilla_predicciones.csv y plantilla_predicciones_cuota.csv llenas)
    ├─ frontend/
-   │  ├─ app/                  page.tsx (pantalla principal), layout.tsx, globals.css
-   │  ├─ components/           Cola, Ficha, GraficaUso, Politica, SincroGps
-   │  └─ lib/api.ts            cliente tipado de la API
+   │  ├─ app/                  page.tsx (pantalla principal), layout.tsx
+   │  ├─ assets/
+   │  │  ├─ css/globals.css    paleta y estilos globales (Tailwind)
+   │  │  └─ img/               logo y favicon (se importan desde el código)
+   │  ├─ components/           Dashboard, Cola, Ficha, GraficaUso, Politica, SincroGps
+   │  └─ lib/                  api.ts (cliente tipado de la API), casos.ts (nombres y colores)
    └─ experimentos/
       ├─ construir_dataset.py  congela el dataset de comparación
       └─ evaluar.py            evaluación común para los tres enfoques

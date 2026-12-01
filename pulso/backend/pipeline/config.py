@@ -20,6 +20,11 @@ FIN_SEMANA_NUEVA = date(2026, 11, 8)
 
 PLANTILLA_CONTRATO = "plantilla_predicciones.csv"
 PLANTILLA_CUOTA = "plantilla_predicciones_cuota.csv"
+DATA_RAIZ = BACKEND.parent.parent / "data"  # plantillas oficiales (vacías) entregadas por Millennium
+
+# Entregables: la plantilla oficial llena, con el mismo nombre, en backend/data.
+SALIDA_CONTRATO = DATA / PLANTILLA_CONTRATO  # Entregable 1: una fila por contrato
+SALIDA_CUOTA = DATA / PLANTILLA_CUOTA        # Entregable 2: una fila por cuota
 
 
 def ruta_excel() -> Path:
@@ -31,8 +36,12 @@ def ruta_excel() -> Path:
 
 
 def ruta_plantilla(nombre: str) -> Path | None:
-    """Busca una plantilla CSV en backend/data o en data/ de la raíz del repo."""
-    for carpeta in (DATA, BACKEND.parent.parent / "data"):
+    """Busca la plantilla oficial primero en data/ de la raíz y, si no está, en backend/data.
+
+    El orden importa: backend/data guarda los entregables llenos con el mismo nombre, y la
+    plantilla oficial debe tener prioridad sobre una salida anterior.
+    """
+    for carpeta in (DATA_RAIZ, DATA):
         p = carpeta / nombre
         if p.exists():
             return p

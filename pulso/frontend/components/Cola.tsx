@@ -2,40 +2,17 @@
 
 import { useState } from "react";
 import { Caso, FiltroCola, PaginaCola, fecha } from "@/lib/api";
-
-const NOMBRE: Record<Caso, string> = {
-  auto_quieto: "Auto quieto",
-  gps_silencio: "GPS en silencio",
-  rueda_no_paga: "Rueda pero no paga",
-  deriva_pago: "Deriva de pago",
-  sano: "Sano",
-};
+import { CASOS, COLOR_CASO, DECISION, nivelRiesgo, nombreCaso, pctRiesgo } from "@/lib/casos";
 
 /** Marca visual accesible por caso. */
 export function MarcaCaso({ caso, size = 10 }: { caso: Caso; size?: number }) {
-  const color =
-    caso === "sano"
-      ? "bg-emerald-500"
-      : caso === "gps_silencio"
-        ? "bg-sky-400"
-        : caso === "auto_quieto"
-          ? "bg-orange-500"
-          : caso === "rueda_no_paga"
-            ? "bg-amber-500"
-            : "bg-blue-600";
   return (
     <span
-      className={`inline-block rounded-full shrink-0 ${color}`}
+      className={`inline-block rounded-full shrink-0 ${COLOR_CASO[caso]}`}
       style={{ width: size, height: size }}
       aria-hidden
     />
   );
-}
-
-function colorBarra(prob: number) {
-  if (prob >= 0.7) return "bg-amber-500";
-  if (prob >= 0.4) return "bg-blue-600";
-  return "bg-emerald-500";
 }
 
 export default function Cola({
@@ -44,17 +21,21 @@ export default function Cola({
   onSeleccionar,
   filtro,
   onFiltro,
+  nombres,
 }: {
   datos: PaginaCola;
   seleccionado: string | null;
   onSeleccionar: (c: string) => void;
   filtro: FiltroCola;
   onFiltro: (f: FiltroCola) => void;
+  nombres?: Partial<Record<Caso, string>>;
 }) {
   const [busqueda, setBusqueda] = useState(filtro.buscar ?? "");
   const visibles = datos.items;
   const conteo = datos.conteo_casos;
   const cambiar = (p: Partial<FiltroCola>) => onFiltro({ ...filtro, pagina: 1, ...p });
+  const casoUnico = filtro.casos.length === 1 ? filtro.casos[0] : null;
+  const grupo = filtro.casos.length > 1 ? filtro.casos : null;
 
   return (
     <section
@@ -88,19 +69,23 @@ export default function Cola({
         </div>
 
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por caso">
-          <Pill activo={filtro.caso === null && !filtro.soloPendientes} onClick={() => cambiar({ caso: null, soloPendientes: false })}>
+          <Pill activo={filtro.casos.length === 0 && !filtro.soloPendientes} onClick={() => cambiar({ casos: [], soloPendientes: false })}>
             Todos <span className="opacity-80">{datos.total_cola}</span>
           </Pill>
           <Pill activo={filtro.soloPendientes} onClick={() => cambiar({ soloPendientes: !filtro.soloPendientes })}>
             Pendientes <span className="opacity-80">{datos.pendientes}</span>
           </Pill>
-          {(Object.keys(NOMBRE) as Caso[])
-            .filter((c) => conteo[c])
-            .map((c) => (
-              <Pill key={c} activo={filtro.caso === c} onClick={() => cambiar({ caso: filtro.caso === c ? null : c })}>
-                {NOMBRE[c]} <span className="opacity-80">{conteo[c]}</span>
-              </Pill>
-            ))}
+          {grupo && (
+            <Pill activo onClick={() => cambiar({ casos: [] })}>
+              {grupo.map((c) => nombreCaso(c, nombres)).join(" + ")}{" "}
+              <span className="opacity-80">{grupo.reduce((a, c) => a + (conteo[c] ?? 0), 0)} ✕</span>
+            </Pill>
+          )}
+          {CASOS.filter((c) => conteo[c]).map((c) => (
+            <Pill key={c} activo={casoUnico === c} onClick={() => cambiar({ casos: casoUnico === c ? [] : [c] })}>
+              {nombreCaso(c, nombres)} <span className="opacity-80">{conteo[c]}</span>
+            </Pill>
+          ))}
         </div>
       </div>
 
@@ -113,7 +98,7 @@ export default function Cola({
         )}
         {visibles.map((i) => {
           const activo = i.contrato === seleccionado;
-          const pctRiesgo = Math.min(99, Math.round(i.probabilidad * 100));
+          const pct = pctRiesgo(i.probabilidad);
           return (
             <li key={i.contrato}>
               <button
@@ -130,21 +115,21 @@ export default function Cola({
                     <MarcaCaso caso={i.caso} size={8} />
                     <span className="font-bold text-sm text-[#13243E] truncate">{i.contrato}</span>
                     {i.decision && (
-                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">
-                        {i.decision.decision}
+                      <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${DECISION[i.decision.decision].cls}`}>
+                        {DECISION[i.decision.decision].txt}
                       </span>
                     )}
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5 truncate">{i.caso_nombre}</p>
                   <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
                     <div
-                      className={`h-full rounded-full ${colorBarra(i.probabilidad)}`}
-                      style={{ width: `${Math.max(8, pctRiesgo)}%` }}
+                      className={`h-full rounded-full ${nivelRiesgo(pct).barra}`}
+                      style={{ width: `${Math.max(8, pct)}%` }}
                     />
                   </div>
                 </div>
                 <div className="text-right shrink-0 pl-2">
-                  <span className="block text-sm font-bold text-[#13243E] tabular-nums">{pctRiesgo} %</span>
+                  <span className="block text-sm font-bold text-[#13243E] tabular-nums">{pct} %</span>
                   <span className="block text-[11px] text-slate-400 mt-0.5">
                     Vence: {fecha(i.vence, false)}
                   </span>
