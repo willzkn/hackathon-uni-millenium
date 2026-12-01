@@ -55,6 +55,17 @@ export interface FichaCompleta extends ItemCola {
   umbral_km_dia: number | null;
 }
 
+export interface MetricasE2 {
+  corte_validacion: string;
+  filas_val_e2: number;
+  positivos_val_e2: number;
+  filas_pred_e2: number;
+  contratos_pred_e2: number;
+  modelo_elegido_e2: string;
+  captura_base_e2: number | null;
+  captura_elegido_e2: number | null;
+}
+
 export interface Metricas {
   corte_validacion: string;
   positivos_val: number;
@@ -67,13 +78,26 @@ export interface Metricas {
   casos_cola: Record<string, number>;
   segundos: number;
   unidades_con_gps: number;
+  unidades_con_gps_semana_nueva?: number;
   tasa_atraso_historica: number;
+  entregable_2?: MetricasE2;
+}
+
+export interface KpisCartera {
+  total_contratos: number;
+  pagos_al_dia: number;
+  pagos_al_dia_pct: number;
+  en_riesgo_mora: number;
+  en_riesgo_pct: number;
+  por_vencer_7d: number;
+  en_cola: number;
 }
 
 export interface Resumen {
   corrida_id: number;
   corte: string;
   metricas: Metricas;
+  kpis?: KpisCartera;
   corrida_previa: number | null;
   decididos: number;
 }
@@ -120,6 +144,7 @@ export interface FiltroCola {
   tamano: (typeof TAMANOS)[number];
   caso: Caso | null;
   soloPendientes: boolean;
+  buscar?: string;
 }
 
 async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
@@ -146,6 +171,7 @@ export const api = {
     const q = new URLSearchParams({ pagina: String(f.pagina), tamano: String(f.tamano) });
     if (f.caso) q.set("caso", f.caso);
     if (f.soloPendientes) q.set("pendientes_solo", "true");
+    if (f.buscar && f.buscar.trim()) q.set("buscar", f.buscar.trim());
     return pedir<PaginaCola>(`/api/cola?${q}`);
   },
   ficha: (contrato: string) => pedir<FichaCompleta>(`/api/contratos/${contrato}`),
@@ -163,6 +189,8 @@ export const api = {
   gpsDetener: () => pedir<EstadoGps>("/api/gps/detener", { method: "POST" }),
   gpsContrato: (contrato: string) => pedir<EstadoGps>(`/api/contratos/${contrato}/gps`, { method: "POST" }),
   csv: `${API}/api/predicciones.csv`,
+  csvCuota: `${API}/api/predicciones_cuota.csv`,
+  csvContrato: `${API}/api/predicciones_contrato.csv`,
 };
 
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];

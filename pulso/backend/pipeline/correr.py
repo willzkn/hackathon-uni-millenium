@@ -13,9 +13,10 @@ from datetime import datetime
 import pandas as pd
 
 from .agente import investigar
-from .config import CORTE_FINAL, DATA, DB
+from .config import (CORTE_FINAL, DATA, DB, FIN_GPS, PLANTILLA_CONTRATO, PLANTILLA_CUOTA,
+                     ruta_plantilla)
 from .datos import cargar_cuotas, cargar_gps_diario
-from .modelo import entrenar_y_predecir
+from .modelo import entrenar_y_predecir, entrenar_y_predecir_cuota
 from .reglas import cargar_politica
 
 ESQUEMA = """
@@ -46,12 +47,13 @@ def correr(texto_politica: str | None = None) -> dict:
 def _correr(texto_politica: str | None = None) -> dict:
     t0 = time.perf_counter()
     politica = cargar_politica(texto_politica)
+    # --- Entregable 1 (estrictamente <= 1 nov 2026) ---
     cuotas = cargar_cuotas()
-    gps = cargar_gps_diario()
-    r = entrenar_y_predecir(cuotas, gps, CORTE_FINAL, politica)
+    gps_e1 = cargar_gps_diario(hasta=CORTE_FINAL)
+    r = entrenar_y_predecir(cuotas, gps_e1, CORTE_FINAL, politica)
     pred: pd.DataFrame = r["predicciones"]
 
-    # CSV obligatorio: una fila por cuota a predecir.
+    # CSV interno / UI: una fila por cuota a predecir (con corte 1 nov).
     DATA.mkdir(parents=True, exist_ok=True)
     pct = politica["alerta"]["porcentaje_cola"]
     corte_prob = pred["prob_pulso"].quantile(1 - pct / 100)
@@ -60,6 +62,39 @@ def _correr(texto_politica: str | None = None) -> dict:
         .assign(vence=pred["vence"].dt.date) \
         .rename(columns={"prob_pulso": "probabilidad"}) \
         .to_csv(DATA / "predicciones.csv", index=False)
+
+    # Entregable 1 oficial: predicciones_contrato.csv (492 clientes, formato exacto de plantilla)
+    prob_por_contrato = pred.groupby("contrato")["prob_pulso"].max()
+    p_cont = ruta_plantilla(PLANTILLA_CONTRATO)
+    if p_cont is not None:
+        df_e1 = pd.read_csv(p_cont)
+        df_e1["probabilidad"] = df_e1["codigo_cliente"].map(prob_por_contrato).round(6)
+        df_e1.to_csv(DATA / "predicciones_contrato.csv", index=False)
+    else:
+        pd.DataFrame({
+            "codigo_cliente": prob_por_contrato.index,
+            "fecha_corte": CORTE_FINAL.isoformat(),
+            "probabilidad": prob_por_contrato.values.round(6),
+        }).to_csv(DATA / "predicciones_contrato.csv", index=False)
+
+    # --- Entregable 2 (predicción por cuota, sin mora previa, GPS hasta 8 nov) ---
+    gps_e2 = cargar_gps_diario(hasta=FIN_GPS)
+    r2 = entrenar_y_predecir_cuota(cuotas, gps_e2, CORTE_FINAL, politica, dias_extra_gps=7)
+    pred_e2: pd.DataFrame = r2["predicciones"]
+    prob_por_cuota = dict(zip(zip(pred_e2["contrato"], pred_e2["n_cuota"]), pred_e2["prob_e2"]))
+    p_cuota = ruta_plantilla(PLANTILLA_CUOTA)
+    if p_cuota is not None:
+        df_e2 = pd.read_csv(p_cuota)
+        df_e2["probabilidad"] = [
+            round(float(prob_por_cuota[(c, int(n))]), 6)
+            for c, n in zip(df_e2["codigo_cliente"], df_e2["n_cuota"])
+        ]
+        df_e2.to_csv(DATA / "predicciones_cuota.csv", index=False)
+    else:
+        pred_e2[["contrato", "n_cuota", "vence", "prob_e2"]] \
+            .assign(vence=pred_e2["vence"].dt.date, prob_e2=pred_e2["prob_e2"].round(6)) \
+            .rename(columns={"contrato": "codigo_cliente", "vence": "fecha_esperada", "prob_e2": "probabilidad"}) \
+            .to_csv(DATA / "predicciones_cuota.csv", index=False)
 
     # Cola por contrato: la cuota más riesgosa de la ventana.
     por_contrato = pred.sort_values("prob_pulso", ascending=False).drop_duplicates("contrato")
@@ -74,7 +109,9 @@ def _correr(texto_politica: str | None = None) -> dict:
         "contratos": int(len(por_contrato)), "en_cola": n_cola,
         "casos_cola": pd.Series([f[4] for f in fichas[:n_cola]]).value_counts().to_dict(),
         "segundos": round(time.perf_counter() - t0, 2),
-        "unidades_con_gps": int(gps["codigo"].nunique()) if len(gps) else 0,
+        "unidades_con_gps": int(gps_e1["codigo"].nunique()) if len(gps_e1) else 0,
+        "unidades_con_gps_semana_nueva": int(gps_e2[gps_e2["dia"] > pd.Timestamp(CORTE_FINAL)]["codigo"].nunique()) if len(gps_e2) else 0,
+        "entregable_2": r2["metricas"],
     }
     con = conectar()
     with con:

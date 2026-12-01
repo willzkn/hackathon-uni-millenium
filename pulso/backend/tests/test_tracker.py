@@ -40,13 +40,13 @@ def test_nunca_pide_despues_del_corte():
 
 
 def test_solo_pide_la_ventana_que_sirve_el_api():
-    """El API responde 422 invalid_range fuera del 1 sep - 31 oct (hora de Lima)."""
+    """El API responde 422 invalid_range fuera del 1 sep - 8 nov (hora de Lima)."""
     from pipeline.config import INICIO_GPS
     c = Falso(dias=1)
-    dias = c.historial("AAAAAA0000", date(2026, 8, 25), date(2026, 11, 5))
+    dias = c.historial("AAAAAA0000", date(2026, 8, 25), date(2026, 11, 15))
     assert min(d for d, _ in c.pedidos) == INICIO_GPS == date(2026, 9, 1)
-    assert max(h for _, h in c.pedidos) == FIN_GPS == date(2026, 10, 31)
-    assert "2026-08-31" not in dias and "2026-11-01" not in dias
+    assert max(h for _, h in c.pedidos) == FIN_GPS == date(2026, 11, 8)
+    assert "2026-08-31" not in dias and "2026-11-09" not in dias
 
 
 def test_parte_el_rango_si_es_muy_grande():

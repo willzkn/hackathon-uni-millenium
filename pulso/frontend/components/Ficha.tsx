@@ -3,36 +3,26 @@
 import { useEffect, useState } from "react";
 import { EstadoDecision, FichaCompleta, api, fecha } from "@/lib/api";
 import GraficaUso from "./GraficaUso";
-import { MarcaCaso } from "./Cola";
-
-const HERRAMIENTA: Record<string, string> = {
-  historial_pagos: "Revisó el historial de pagos",
-  silencios_gps: "Buscó silencios del GPS",
-  uso_vs_umbral: "Comparó el uso con su umbral personal",
-  politica_vigente: "Aplicó la política vigente",
-  redactar_gestion: "Redactó la gestión",
-};
 
 const CANAL: Record<string, string> = {
-  whatsapp: "Mensaje de WhatsApp",
-  llamada: "Guion de llamada",
-  tecnico: "Nota para el equipo técnico",
-  ninguno: "Sin mensaje",
+  whatsapp: "WhatsApp",
+  llamada: "Llamada",
+  tecnico: "Revisión técnica",
+  ninguno: "Sin canal",
 };
 
 const CONFIRMACION: Record<EstadoDecision, string> = {
-  aprobada: "Gestión aprobada. El mensaje quedó listo para enviar.",
-  editada: "Gestión editada y aprobada. Se guardó tu versión del mensaje.",
-  descartada: "Gestión descartada. Quedó registrada para medir qué funcionó.",
+  aprobada: "Gestión aprobada.",
+  editada: "Gestión editada y aprobada.",
+  descartada: "Gestión descartada.",
 };
 
-function valor(v: unknown) {
-  if (v == null) return "sin dato";
-  if (typeof v === "boolean") return v ? "sí" : "no";
-  return String(v);
-}
-
-export default function Ficha({ contrato, onDecidido, gpsOcupado, onTraerGps }: {
+export default function Ficha({
+  contrato,
+  onDecidido,
+  gpsOcupado,
+  onTraerGps,
+}: {
   contrato: string;
   onDecidido: () => void;
   gpsOcupado: boolean;
@@ -43,16 +33,23 @@ export default function Ficha({ contrato, onDecidido, gpsOcupado, onTraerGps }: 
   const [mensaje, setMensaje] = useState("");
   const [editando, setEditando] = useState(false);
   const [guardando, setGuardando] = useState(false);
-  const [abierto, setAbierto] = useState<number | null>(null);
+  const [verDetalle, setVerDetalle] = useState(false);
   const [copiado, setCopiado] = useState(false);
 
   useEffect(() => {
-    // El componente se monta con key={contrato}, así que el estado ya empieza limpio.
     let vivo = true;
-    api.ficha(contrato)
-      .then((f) => { if (vivo) { setFicha(f); setMensaje(f.decision?.mensaje || f.mensaje); } })
+    api
+      .ficha(contrato)
+      .then((f) => {
+        if (vivo) {
+          setFicha(f);
+          setMensaje(f.decision?.mensaje || f.mensaje);
+        }
+      })
       .catch((e) => vivo && setError(e.message));
-    return () => { vivo = false; };
+    return () => {
+      vivo = false;
+    };
   }, [contrato]);
 
   async function decidir(d: EstadoDecision) {
@@ -70,160 +67,265 @@ export default function Ficha({ contrato, onDecidido, gpsOcupado, onTraerGps }: 
     }
   }
 
-  if (error) return <p className="p-8" role="alert">No se pudo abrir la ficha: {error}</p>;
-  if (!ficha) return <p className="p-8 text-marino-60">Abriendo la ficha de {contrato}…</p>;
+  if (error) {
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-sm text-rose-600" role="alert">
+        No se pudo abrir la ficha: {error}
+      </div>
+    );
+  }
+  if (!ficha) {
+    return (
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-sm text-slate-400">
+        Cargando contrato {contrato}…
+      </div>
+    );
+  }
 
-  const diferencia = ficha.probabilidad - ficha.prob_base;
+  const pctRiesgo = Math.min(99, Math.round(ficha.probabilidad * 100));
   const decidido = ficha.decision;
+  const tieneGps = ficha.semanas.some((s) => s.dias_gps > 0);
+  const badgeEstado =
+    ficha.caso === "sano"
+      ? { txt: "Al día", cls: "bg-emerald-50 text-emerald-700" }
+      : ficha.caso === "gps_silencio"
+        ? { txt: "Revisar GPS", cls: "bg-sky-50 text-sky-700" }
+        : { txt: "En riesgo", cls: "bg-amber-50 text-amber-700" };
 
   return (
-    <article className="px-6 lg:px-10 py-7 max-w-3xl" aria-labelledby="titulo-ficha">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+    <article
+      className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs space-y-5"
+      aria-labelledby="titulo-ficha"
+    >
+      {/* Cabecera simple (sin botón "Contactar cliente") */}
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-sm text-marino-60">
-            Puesto {ficha.rango} de la cola, unidad {ficha.codigo}
-          </p>
-          <h2 id="titulo-ficha" className="ancho text-3xl font-bold tracking-tight mt-1">{ficha.contrato}</h2>
-          <p className="flex items-center gap-2 mt-2 font-medium">
-            <MarcaCaso caso={ficha.caso} size={14} /> {ficha.caso_nombre}
-          </p>
+          <p className="text-xs font-medium text-slate-400">Contrato · Unidad {ficha.codigo}</p>
+          <div className="flex items-center gap-3 mt-0.5">
+            <h2 id="titulo-ficha" className="text-2xl font-bold text-[#13243E] tracking-tight">
+              {ficha.contrato}
+            </h2>
+            <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${badgeEstado.cls}`}>
+              {badgeEstado.txt}
+            </span>
+          </div>
         </div>
-        <div className="text-right">
-          <p className="ancho text-5xl font-bold leading-none">
-            {Math.min(99, Math.round(ficha.probabilidad * 100))}<span className="text-xl font-medium"> %</span>
-          </p>
-          <p className="text-sm text-marino-60 mt-1.5">
-            de llegar a 7+ días de atraso
-            {Math.abs(diferencia) >= 0.01 && (
-              <> ({diferencia > 0 ? "+" : ""}{Math.round(diferencia * 100)} pts por el uso del vehículo)</>
-            )}
-          </p>
-        </div>
+        <span className="text-xs font-medium text-slate-500 bg-slate-100 px-3 py-1 rounded-full">
+          Puesto #{ficha.rango} en cola
+        </span>
       </header>
 
-      <div className="carril mt-5"><span style={{ width: `${ficha.probabilidad * 100}%` }} /></div>
+      {/* Franja de 3 indicadores clave */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 rounded-xl bg-slate-50/80 border border-slate-200/70 p-4">
+        <div className="flex flex-col items-center justify-center sm:border-r sm:border-slate-200/70 sm:pr-4">
+          <GaugeRiesgo valor={pctRiesgo} />
+          <p className="text-xs text-slate-500 mt-1">Probabilidad de atraso</p>
+        </div>
+        <div className="flex items-center gap-3 sm:border-r sm:border-slate-200/70 sm:px-3">
+          <div className="size-10 rounded-xl bg-blue-50 text-[#13243E] grid place-items-center shrink-0">
+            <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9L18 10l-2-4H8L6 10l-2.5 1.1C2.7 11.3 2 12.1 2 13v3c0 .6.4 1 1 1h2" />
+              <circle cx="7" cy="17" r="2" />
+              <circle cx="17" cy="17" r="2" />
+            </svg>
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-[#13243E] truncate">{ficha.caso_nombre}</p>
+            <p className="text-xs text-slate-500 truncate">
+              {ficha.es_cobranza ? "Requiere seguimiento" : "Verificación operativa"}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 sm:pl-2">
+          <div className="size-10 rounded-xl bg-violet-50 text-violet-700 grid place-items-center shrink-0">
+            <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <rect x="3" y="4" width="18" height="18" rx="2" />
+              <path d="M16 2v4M8 2v4M3 10h18" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-[#13243E] truncate">Vence {fecha(ficha.vence, false)}</p>
+            <p className="text-xs text-slate-500">Cuota N° {ficha.n_cuota}</p>
+          </div>
+        </div>
+      </div>
 
-      <p className="text-xl leading-relaxed mt-6 max-w-[62ch]">{ficha.motivo}</p>
-      {!ficha.verificado && (
-        <p className="text-sm mt-2 text-marino-60">
-          Un número del motivo no coincidió con los datos, así que se muestra la versión corta.
-        </p>
-      )}
-
-      {!ficha.es_cobranza && ficha.caso === "gps_silencio" && (
-        <p className="mt-5 border-l-4 border-cielo bg-cielo-10 px-4 py-3 max-w-[62ch]">
-          No llames a cobrar: primero hay que revisar el rastreador. Sin señal no significa que el auto esté parado.
-        </p>
-      )}
-
-      <section className="mt-8" aria-labelledby="t-grafica">
-        <h3 id="t-grafica" className="font-semibold mb-3">Uso del vehículo y pagos por semana</h3>
-        <GraficaUso semanas={ficha.semanas} umbral={ficha.umbral_km_dia} />
-        {!ficha.semanas.some((s) => s.dias_gps > 0) && (
-          <button
-            onClick={onTraerGps}
-            disabled={gpsOcupado}
-            className="mt-3 px-4 py-2 rounded border-2 border-marino font-semibold hover:bg-marino hover:text-blanco disabled:opacity-50"
-          >
-            {gpsOcupado ? "Trayendo GPS…" : `Traer recorrido de ${ficha.codigo} desde Millennium Tracker`}
-          </button>
-        )}
-      </section>
-
-      <section className="mt-8" aria-labelledby="t-agente">
-        <h3 id="t-agente" className="font-semibold mb-3">Cómo llegó el agente a esta recomendación</h3>
-        <ol className="border-l-2 border-marino-15 ml-2">
-          {ficha.pasos.map((p, i) => (
-            <li key={i} className="relative pl-6 pb-4 last:pb-0">
-              <span className="ancho absolute -left-[11px] top-0 grid place-items-center size-5 rounded-full bg-marino text-blanco text-[10px] font-bold">
-                {i + 1}
-              </span>
+      {/* Centro: Gráfica + Resumen clave simplificado */}
+      <div className="grid grid-cols-1 xl:grid-cols-[1.55fr_1fr] gap-5">
+        <section className="rounded-xl border border-slate-200/80 p-4">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h3 className="text-sm font-bold text-[#13243E]">Historial de uso y pagos</h3>
+            {!tieneGps && (
               <button
-                className="text-left w-full group"
-                aria-expanded={abierto === i}
-                onClick={() => setAbierto(abierto === i ? null : i)}
+                onClick={onTraerGps}
+                disabled={gpsOcupado}
+                className="text-xs font-semibold px-2.5 py-1 rounded-lg border border-slate-200 text-[#13243E] hover:bg-slate-50 disabled:opacity-50"
               >
-                <span className="text-sm text-marino-60 group-hover:underline">{HERRAMIENTA[p.herramienta] ?? p.herramienta}</span>
-                <span className="block">{p.conclusion}</span>
+                {gpsOcupado ? "Trayendo GPS…" : "Traer GPS"}
               </button>
-              {abierto === i && (
-                <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm bg-marino-8 rounded px-3 py-2 w-fit">
-                  {Object.entries(p.resultado).map(([k, v]) => (
-                    <div key={k} className="contents">
-                      <dt className="text-marino-60">{k.replaceAll("_", " ")}</dt>
-                      <dd className="tabular-nums">{Array.isArray(v) ? v.join(", ") : valor(v)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-            </li>
-          ))}
-        </ol>
-      </section>
+            )}
+          </div>
+          <GraficaUso semanas={ficha.semanas} umbral={ficha.umbral_km_dia} />
+        </section>
 
-      <section className="mt-8 border-2 border-marino rounded-md" aria-labelledby="t-gestion">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-4">
-          <h3 id="t-gestion" className="font-semibold">{ficha.accion}</h3>
-          <span className="text-sm text-marino-60">{CANAL[ficha.canal] ?? ficha.canal}, cuota {ficha.n_cuota} vence el {fecha(ficha.vence)}</span>
+        <section className="rounded-xl bg-slate-50/70 border border-slate-200/70 p-4 flex flex-col justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-[#13243E] mb-3">Resumen clave</h3>
+            <ul className="space-y-2.5 text-sm text-slate-600">
+              <li className="flex items-start gap-2">
+                <span className="size-5 rounded-full bg-emerald-100 text-emerald-700 grid place-items-center text-xs shrink-0 mt-0.5">✓</span>
+                <span>{ficha.motivo}</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="size-5 rounded-full bg-blue-100 text-blue-700 grid place-items-center text-xs shrink-0 mt-0.5">✓</span>
+                <span>
+                  Telemetría GPS: <b className="text-[#13243E]">{tieneGps ? "Disponible" : "Sin descargar aún"}</b>.
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="size-5 rounded-full bg-amber-100 text-amber-700 grid place-items-center text-xs shrink-0 mt-0.5">✓</span>
+                <span>
+                  Acción sugerida: <b className="text-[#13243E]">{ficha.accion}</b> ({CANAL[ficha.canal] ?? ficha.canal}).
+                </span>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <button
+              onClick={() => setVerDetalle((v) => !v)}
+              className="text-xs font-medium text-blue-700 hover:underline"
+            >
+              {verDetalle ? "Ocultar detalle del análisis" : "Ver detalle del análisis"}
+            </button>
+            {verDetalle && (
+              <ul className="mt-2.5 space-y-1.5 border-t border-slate-200 pt-2.5 text-xs text-slate-500">
+                {ficha.pasos.map((p, idx) => (
+                  <li key={idx}>• {p.conclusion}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* Recomendación y aprobación humana */}
+      <section className="rounded-xl bg-blue-50/40 border border-blue-200/70 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-[#13243E]">✦ Recomendación: {ficha.accion}</h3>
+          <span className="text-xs text-slate-500">Canal: {CANAL[ficha.canal] ?? ficha.canal}</span>
         </div>
-        <div className="px-5 py-4">
-          {editando ? (
-            <textarea
-              value={mensaje}
-              onChange={(e) => setMensaje(e.target.value)}
-              rows={4}
-              aria-label="Mensaje para el cliente"
-              className="w-full border border-marino rounded p-3 leading-relaxed focus:outline-none focus:ring-2 focus:ring-ambar"
-            />
-          ) : (
-            <p className="leading-relaxed bg-cielo-10 rounded p-3 whitespace-pre-wrap">{mensaje}</p>
-          )}
-        </div>
+
+        {editando ? (
+          <textarea
+            value={mensaje}
+            onChange={(e) => setMensaje(e.target.value)}
+            rows={3}
+            aria-label="Mensaje para el cliente"
+            className="w-full rounded-xl border border-blue-300 bg-white p-3 text-sm text-[#13243E] focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        ) : (
+          <p className="text-sm text-slate-700 bg-white rounded-xl border border-slate-200/80 p-3 whitespace-pre-wrap">
+            {mensaje}
+          </p>
+        )}
 
         {decidido ? (
-          <div className="flex flex-wrap items-center gap-3 px-5 pb-4" role="status">
-            <p className="font-medium">{CONFIRMACION[decidido.decision]}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1" role="status">
+            <span className="text-sm font-semibold text-emerald-700">{CONFIRMACION[decidido.decision]}</span>
             {decidido.decision !== "descartada" && (
               <button
-                className="text-sm underline"
-                onClick={() => { navigator.clipboard.writeText(mensaje); setCopiado(true); setTimeout(() => setCopiado(false), 1800); }}
+                className="text-xs font-semibold text-blue-700 hover:underline"
+                onClick={() => {
+                  navigator.clipboard.writeText(mensaje);
+                  setCopiado(true);
+                  setTimeout(() => setCopiado(false), 1800);
+                }}
               >
-                {copiado ? "Copiado" : "Copiar mensaje"}
+                {copiado ? "Copiado ✓" : "Copiar mensaje"}
               </button>
             )}
           </div>
         ) : (
-          <div className="flex flex-wrap gap-2 px-5 pb-5">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             {editando ? (
               <>
-                <Boton principal disabled={guardando} onClick={() => decidir("editada")}>Aprobar con cambios</Boton>
-                <Boton disabled={guardando} onClick={() => { setMensaje(ficha.mensaje); setEditando(false); }}>Deshacer cambios</Boton>
+                <button
+                  disabled={guardando}
+                  onClick={() => decidir("editada")}
+                  className="px-4 py-2 rounded-lg text-sm font-semibold bg-[#1D4ED8] text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                >
+                  Aprobar con cambios
+                </button>
+                <button
+                  disabled={guardando}
+                  onClick={() => {
+                    setMensaje(ficha.mensaje);
+                    setEditando(false);
+                  }}
+                  className="px-3.5 py-2 rounded-lg text-sm font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                >
+                  Cancelar
+                </button>
               </>
             ) : (
               <>
-                <Boton principal disabled={guardando} onClick={() => decidir("aprobada")}>Aprobar</Boton>
-                <Boton disabled={guardando} onClick={() => setEditando(true)}>Editar</Boton>
-                <Boton disabled={guardando} onClick={() => decidir("descartada")}>Descartar</Boton>
+                <button
+                  disabled={guardando}
+                  onClick={() => decidir("aprobada")}
+                  className="px-4 py-2 rounded-lg text-sm font-semibold bg-[#1D4ED8] text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                >
+                  Aprobar gestión
+                </button>
+                <button
+                  disabled={guardando}
+                  onClick={() => setEditando(true)}
+                  className="px-3.5 py-2 rounded-lg text-sm font-medium bg-white border border-slate-200 text-[#13243E] hover:bg-slate-50"
+                >
+                  Editar
+                </button>
+                <button
+                  disabled={guardando}
+                  onClick={() => decidir("descartada")}
+                  className="px-3.5 py-2 rounded-lg text-sm font-medium bg-white border border-slate-200 text-slate-500 hover:bg-slate-50"
+                >
+                  Descartar
+                </button>
               </>
             )}
           </div>
         )}
       </section>
-      <p className="text-xs text-marino-60 mt-3 max-w-[62ch]">
-        Nada se envía solo. PULSO nunca propone bloquear el vehículo ni sanciones.
-      </p>
     </article>
   );
 }
 
-function Boton({ principal, children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { principal?: boolean }) {
+function GaugeRiesgo({ valor }: { valor: number }) {
+  const radio = 34;
+  const circ = Math.PI * radio;
+  const offset = circ * (1 - valor / 100);
+  const trazo = valor >= 70 ? "#F59E0B" : valor >= 40 ? "#2563EB" : "#10B981";
   return (
-    <button
-      {...props}
-      className={`px-4 py-2 rounded font-semibold transition-colors disabled:opacity-50
-        ${principal ? "bg-ambar text-marino hover:bg-[#ffd23f] border-2 border-ambar" : "border-2 border-marino hover:bg-marino hover:text-blanco"}`}
-    >
-      {children}
-    </button>
+    <div className="relative w-24 h-14 flex items-end justify-center">
+      <svg className="w-24 h-14 overflow-visible" viewBox="0 0 80 46" aria-hidden>
+        <path
+          d="M 6 40 A 34 34 0 0 1 74 40"
+          fill="none"
+          stroke="#E2E8F0"
+          strokeWidth="7"
+          strokeLinecap="round"
+        />
+        <path
+          d="M 6 40 A 34 34 0 0 1 74 40"
+          fill="none"
+          stroke={trazo}
+          strokeWidth="7"
+          strokeLinecap="round"
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+        />
+      </svg>
+      <span className="absolute bottom-0 text-xl font-bold text-[#13243E] tabular-nums">{valor} %</span>
+    </div>
   );
 }

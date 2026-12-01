@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from datetime import datetime
+from datetime import date, datetime
 
 import pandas as pd
 
@@ -84,16 +84,26 @@ def unidades_cargadas() -> set[str]:
         con.close()
 
 
-def leer(codigo: str | None = None) -> pd.DataFrame:
-    """GPS diario dentro de la ventana que sirve el API y nunca después del corte.
+def dias_guardados(codigo: str) -> set[str]:
+    """Días ISO ya guardados en SQLite para una unidad."""
+    con = conectar()
+    try:
+        return {d for (d,) in con.execute("SELECT dia FROM gps_diario WHERE codigo = ?", (codigo,))}
+    finally:
+        con.close()
 
-    Con `codigo`, solo esa unidad (consulta por índice). Días fuera de la ventana (p. ej. el 31 ago
-    y el 1 nov de cachés antiguas, que el API recortaba en silencio) no se leen.
+
+def leer(codigo: str | None = None, hasta: date | None = None) -> pd.DataFrame:
+    """GPS diario dentro de la ventana que sirve el API y acotado a `hasta`.
+
+    Por defecto `hasta` es CORTE_FINAL (1 nov) para garantizar que el Entregable 1 y el resto
+    del sistema nunca vean datos posteriores al corte. Entregable 2 pasa explícitamente `hasta=FIN_GPS`.
     """
+    tope = min(FIN_GPS, hasta if hasta is not None else CORTE_FINAL)
     con = conectar()
     try:
         sql = f"SELECT codigo, dia, {', '.join(CAMPOS)} FROM gps_diario WHERE dia >= ? AND dia <= ?"
-        args: list = [INICIO_GPS.isoformat(), min(FIN_GPS, CORTE_FINAL).isoformat()]
+        args: list = [INICIO_GPS.isoformat(), tope.isoformat()]
         if codigo:
             sql += " AND codigo = ?"
             args.append(codigo)

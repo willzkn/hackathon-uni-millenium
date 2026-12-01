@@ -14,32 +14,47 @@ import random
 import threading
 import time
 from dataclasses import asdict, dataclass, field
+from datetime import date
 
-from .config import DATA, FIN_GPS, INICIO_GPS
-from .tracker import (Cancelado, ClienteTracker, ErrorTracker, descargar_unidad, dias_tramo_configurado,
-                      en_cache, hebras_configuradas, rpm_configurado, tramos)
+from .config import DATA, FIN_GPS, INICIO_GPS, PLANTILLA_CUOTA, ruta_plantilla
+from .tracker import (Cancelado, ClienteTracker, ErrorTracker, descargar_rango, descargar_unidad,
+                      dias_tramo_configurado, en_cache, hebras_configuradas, rpm_configurado,
+                      tiene_rango, tramos)
 
 SEMILLA = 42
 CANDADO = DATA / "gps.lock"
 UNIDADES_A_LA_VEZ = 2  # cada unidad reparte sus tramos en el pool; 2 evita que el pool quede ocioso
 
 
-def peticiones_por_unidad() -> int:
-    """63 días en tramos de MTK_DIAS_TRAMO días (63 peticiones con tramos de 1 día)."""
-    return len(tramos(INICIO_GPS, FIN_GPS, dias_tramo_configurado()))
+def peticiones_por_unidad(desde: date = INICIO_GPS, hasta: date = FIN_GPS) -> int:
+    """Peticiones por unidad para el rango [desde, hasta]."""
+    return len(tramos(max(desde, INICIO_GPS), min(hasta, FIN_GPS), dias_tramo_configurado()))
 
 
-def orden_unidades() -> list[str]:
-    """Todas las unidades del Excel, barajadas con semilla fija."""
+def orden_unidades(solo_plantilla: bool = False) -> list[str]:
+    """Unidades del Excel (o solo las 351 de la plantilla de cuotas), barajadas con semilla fija."""
     from .datos import cargar_cuotas
-    codigos = sorted(cargar_cuotas()["codigo"].dropna().unique())
+    cuotas = cargar_cuotas()
+    if solo_plantilla:
+        p = ruta_plantilla(PLANTILLA_CUOTA)
+        if p is not None:
+            import pandas as pd
+            clientes = set(pd.read_csv(p)["codigo_cliente"])
+            cuotas = cuotas[cuotas["contrato"].isin(clientes)]
+    codigos = sorted(cuotas["codigo"].dropna().unique())
     random.Random(SEMILLA).shuffle(codigos)
     return codigos
 
 
-def pendientes(limite: int | None = None, codigos: list[str] | None = None) -> list[str]:
-    """Primero quita las que están en caché; después recorta."""
-    faltan = [c for c in (codigos if codigos is not None else orden_unidades()) if not en_cache(c)]
+def pendientes(limite: int | None = None, codigos: list[str] | None = None,
+               desde: date | None = None, hasta: date | None = None,
+               solo_plantilla: bool = False) -> list[str]:
+    """Primero quita las que ya están descargadas (o tienen el rango); después recorta."""
+    base = codigos if codigos is not None else orden_unidades(solo_plantilla=solo_plantilla)
+    if desde is not None and hasta is not None:
+        faltan = [c for c in base if not tiene_rango(c, desde, hasta)]
+    else:
+        faltan = [c for c in base if not en_cache(c)]
     return faltan[:limite] if limite else faltan
 
 
@@ -105,6 +120,8 @@ class Sincronizador:
         self.al_terminar = al_terminar
         self.cliente: ClienteTracker | None = None
         self.metricas_finales: dict = {}
+        self.desde: date | None = None
+        self.hasta: date | None = None
 
     def publico(self) -> dict:
         with self.lock:
@@ -118,7 +135,7 @@ class Sincronizador:
         if self.estado.activo:
             self._memoria()
             e["memoria_max_mb"] = self.estado.memoria_max_mb
-        e["peticiones_por_unidad"] = ppu = peticiones_por_unidad()
+        e["peticiones_por_unidad"] = ppu = peticiones_por_unidad(self.desde or INICIO_GPS, self.hasta or FIN_GPS)
         e["concurrencia"] = self.cliente.concurrencia if self.cliente else hebras_configuradas()
         total_pet = e["total"] * ppu
         # Tiempo restante a partir del ritmo observado (peticiones completadas / tiempo transcurrido).
@@ -128,11 +145,16 @@ class Sincronizador:
             e["segundos_restantes"] = round(max(0, total_pet - e["peticiones"]) / ritmo)
         return e
 
-    def iniciar(self, codigos: list[str], rpm: int | None = None, hebras: int | None = None) -> dict:
+    def iniciar(self, codigos: list[str], rpm: int | None = None, hebras: int | None = None,
+                desde: date | None = None, hasta: date | None = None) -> dict:
         with self.lock:
             if self.estado.activo:
                 return self.publico()
-            faltan = [c for c in codigos if not en_cache(c)]
+            self.desde, self.hasta = desde, hasta
+            if desde is not None and hasta is not None:
+                faltan = [c for c in codigos if not tiene_rango(c, desde, hasta)]
+            else:
+                faltan = [c for c in codigos if not en_cache(c)]
             self.estado = Estado(activo=True, total=len(faltan), inicio=time.time(),
                                  mensaje="Conectando con Millennium Tracker")
             self.cancelar.clear()
@@ -157,7 +179,10 @@ class Sincronizador:
         with self.lock:
             self.estado.unidad_actual.append(codigo)
         try:
-            descargar_unidad(cliente, codigo)
+            if self.desde is not None and self.hasta is not None:
+                descargar_rango(cliente, codigo, self.desde, self.hasta)
+            else:
+                descargar_unidad(cliente, codigo)
         except Cancelado:
             pass  # lo ya descargado quedó guardado por día; se reanuda en la próxima corrida
         except ErrorTracker as e:
