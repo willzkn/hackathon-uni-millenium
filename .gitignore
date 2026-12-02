@@ -1,3 +1,23 @@
+# Datos del reto: nunca se suben (indicación de Millennium), estén en la carpeta que estén.
 /data
+data/
+gps/
+*.xlsx
+*.xls
+*.xlsm
+*.parquet
+*.sqlite
+*.sqlite-*
+*.db
+*.lock
+*.csv
+# Única excepción: los entregables.
+!predicciones/
+!predicciones/*.csv
+
+# Llaves, tokens y contraseñas (solo se sube la plantilla .env.example).
 .env
+.env.*
+!.env.example
+
 .playwright-mcp/

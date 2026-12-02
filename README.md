@@ -63,6 +63,43 @@ Next.js (interfaz) + FastAPI (API y pipeline) + SQLite.
 
 Para instalar y ejecutar, ver [pulso/README.md](pulso/README.md).
 
+## Reproducir las predicciones
+
+Los datos del reto no están en el repositorio. Para regenerar los entregables hay que ponerlos en
+su lugar y correr el pipeline:
+
+```bash
+# 1. Datos (entregados por Millennium) en data/ de la raíz:
+#      data/millennium-cuotas-y-pagos-1nov.xlsx
+#      data/plantilla_predicciones.csv
+#      data/plantilla_predicciones_cuota.csv
+# 2. Token del API en pulso/backend/.env (copiar .env.example y llenar MTK_TOKEN)
+cd pulso/backend
+python -m venv .venv
+.venv/Scripts/pip install -r requirements.txt     # Linux/macOS: .venv/bin/pip
+.venv/Scripts/python -m pipeline.descarga          # GPS de todas las unidades (reanudable)
+.venv/Scripts/python -m pipeline.correr            # escribe predicciones/*.csv
+```
+
+**Entregable 1 (`predicciones_contrato.csv`) se genera con la regla original del reto:**
+
+- **Datos hasta el 1 de noviembre de 2026.** Los pagos salen del Excel «al 1 de noviembre» y el
+  GPS se recorta en código al 1 de noviembre (`almacen.leer` usa `CORTE_FINAL` como tope), aunque
+  la descarga traiga días posteriores. La semana del 1 al 8 de noviembre solo la usa el
+  Entregable 2.
+- **Objetivo:** 7 o más días de atraso en alguna cuota que vence del 2 al 15 de noviembre.
+- **Probabilidad del contrato:** la máxima entre sus cuotas de esa ventana.
+- **Filas:** las 492 de `data/plantilla_predicciones.csv`, en el mismo orden.
+
+**Resultado determinista.** La partición es temporal, sin muestreo aleatorio, y el modelo usa
+semilla fija (`random_state=42`). Con los mismos datos y la [`politica.yaml`](pulso/backend/politica.yaml)
+del repositorio, `pipeline.correr` reescribe los dos CSV idénticos byte a byte a los publicados.
+Las pruebas de [`tests/test_corte.py`](pulso/backend/tests/test_corte.py) comprueban que ninguna
+variable cambia si se alteran datos posteriores al corte.
+
+> Si alguien subió una plantilla desde la web (queda en `pulso/backend/data/plantillas/`), tiene
+> prioridad sobre la oficial. Para reproducir los entregables, esa carpeta debe estar vacía.
+
 ## Documentación
 
 | Documento | Contenido |
@@ -87,3 +124,7 @@ Por indicación de Millennium, **no se suben al repositorio** los datos del reto
 GPS descargado), la base local, el token del API ni las contraseñas. Para correr el proyecto, el
 Excel va en `data/` y las credenciales en `pulso/backend/.env` (ver
 [`.env.example`](pulso/backend/.env.example)).
+
+El [`.gitignore`](.gitignore) lo hace cumplir en cualquier carpeta (`pulso/`, `.claude/`, etc.): ignora
+`*.xlsx`, `*.csv`, `*.parquet`, `*.sqlite`, `gps/`, `data/` y `.env*`. Las únicas excepciones son
+`predicciones/*.csv` y `.env.example`.

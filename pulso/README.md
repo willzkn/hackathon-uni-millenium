@@ -16,7 +16,7 @@ python -m venv .venv
 .venv/Scripts/pip install -r requirements-dev.txt # Windows (Linux/macOS: .venv/bin/pip)
 cp .env.example .env                              # poner el token real en MTK_TOKEN
 .venv/Scripts/python -m pytest -q                 # pruebas
-.venv/Scripts/python -m pipeline.correr           # cola + data/predicciones.csv
+.venv/Scripts/python -m pipeline.correr           # cola + predicciones/*.csv (entregables)
 .venv/Scripts/python -m uvicorn app.main:app --port 8000
 
 # Frontend (otra terminal)
