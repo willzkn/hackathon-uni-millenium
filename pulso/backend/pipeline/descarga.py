@@ -2,7 +2,7 @@
 
   python -m pipeline.descarga                    # todas las unidades faltantes (orden aleatorio, semilla 42)
   python -m pipeline.descarga --limite 5         # solo 5 unidades NUEVAS
-  python -m pipeline.descarga --codigo LRMFIB2429
+  python -m pipeline.descarga --codigo AAAAAA0000
   python -m pipeline.descarga --sin-recalcular   # no corre el pipeline al terminar
 
 Ritmo y hebras: MTK_RPM (180 por defecto, máximo 220) y MTK_HEBRAS (4) en .env.

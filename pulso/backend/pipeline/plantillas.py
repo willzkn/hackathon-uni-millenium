@@ -6,7 +6,7 @@ Una plantilla es un CSV vacío (sin probabilidades) en uno de los dos formatos o
 
 La subida se guarda en backend/data/plantillas/ con el nombre oficial y tiene prioridad sobre la
 plantilla original de data/ (ver `config.ruta_plantilla`). Al correr el pipeline se llena y queda
-en backend/data/ con ese mismo nombre.
+en predicciones/ (raíz del repo) como predicciones_contrato.csv o predicciones_cuota.csv.
 """
 from __future__ import annotations
 
