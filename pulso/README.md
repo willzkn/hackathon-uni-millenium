@@ -13,7 +13,7 @@ GPS, modelo, agente, API, interfaz, experimentos, pruebas y estado actual).
 # Backend
 cd pulso/backend
 python -m venv .venv
-.venv/Scripts/pip install -r requirements.txt     # Windows (Linux/macOS: .venv/bin/pip)
+.venv/Scripts/pip install -r requirements-dev.txt # Windows (Linux/macOS: .venv/bin/pip)
 cp .env.example .env                              # poner el token real en MTK_TOKEN
 .venv/Scripts/python -m pytest -q                 # pruebas
 .venv/Scripts/python -m pipeline.correr           # cola + data/predicciones.csv

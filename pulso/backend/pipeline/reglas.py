@@ -39,12 +39,14 @@ def clasificar(fila: dict, politica: dict) -> tuple[str, list[str]]:
         "auto_quieto": gps and ratio is not None and ratio < pu["caida_umbral"],
         # "Rueda" solo se afirma con GPS que muestra uso normal.
         # Sin umbral personal (nunca pagó puntual), "rueda" = km/día sobre el mínimo de un día trabajado.
-        "rueda_no_paga": gps and (pendientes >= 1 or tendencia > 0) and (
+        # Exige al menos una cuota pendiente: el mensaje le pide regularizar lo que debe.
+        "rueda_no_paga": gps and pendientes >= 1 and (
             (ratio is not None and ratio >= pu["caida_umbral"])
             or (ratio is None and km7 is not None and km7 >= pu["dia_trabajado_km"])),
-        # Sin GPS, un atraso en curso o creciente se trata como deriva de pago.
+        # Todo atraso en curso o creciente que no explicó un caso anterior es deriva de pago
+        # (con o sin GPS): un contrato que debe cuotas nunca puede terminar como "sano".
         "deriva_pago": deriva >= pp["deriva_dias_primer_pago"] or parciales >= pp["parciales_recientes"]
-        or (not gps and (pendientes >= 1 or tendencia > 0)),
+        or pendientes >= 1 or tendencia > 0,
         "sano": True,
     }
     for caso in politica["casos"]:

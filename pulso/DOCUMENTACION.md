@@ -109,9 +109,9 @@ Probado con Python 3.15 y Node.js 24 en Windows 10.
 hackathon-uni-millenium/
 ├─ PULSO.md                    propuesta de negocio y guion de la demo
 ├─ Api_Parametros.md           contrato del API de Millennium Tracker
-├─ millenniummobility.png      logo
-├─ prueba_gps.py               script inicial de prueba del API (una unidad, un día)
-├─ data/                       en .gitignore: Excel original y respuestas crudas de prueba
+├─ .env                        en .gitignore: MTK_TOKEN (ver pulso/backend/.env.example)
+├─ data/                       en .gitignore: Excel original, plantillas oficiales vacías y una
+│                              respuesta cruda del API que usan las pruebas
 └─ pulso/
    ├─ README.md                inicio rápido
    ├─ DOCUMENTACION.md         este documento
@@ -131,13 +131,18 @@ hackathon-uni-millenium/
    │  │  └─ correr.py          ejecuta todo el flujo y guarda la cola
    │  ├─ tests/                pruebas de corte temporal y del cliente del API
    │  ├─ politica.yaml         reglas de negocio editables
-   │  ├─ requirements.txt
+   │  ├─ requirements.txt      dependencias de la API (lo que se despliega)
+   │  ├─ requirements-dev.txt  + pruebas, experimentos y recarga local
    │  ├─ .env.example          variables de entorno (copiar a .env)
-   │  └─ data/                 en .gitignore: SQLite, caché GPS, CSV de predicciones
+   │  └─ data/                 en .gitignore: SQLite, caché GPS y entregables
+   │                           (plantilla_predicciones.csv y plantilla_predicciones_cuota.csv llenas)
    ├─ frontend/
-   │  ├─ app/                  page.tsx (pantalla principal), layout.tsx, globals.css
-   │  ├─ components/           Cola, Ficha, GraficaUso, Politica, SincroGps
-   │  └─ lib/api.ts            cliente tipado de la API
+   │  ├─ app/                  page.tsx (pantalla principal), layout.tsx
+   │  ├─ assets/
+   │  │  ├─ css/globals.css    paleta y estilos globales (Tailwind)
+   │  │  └─ img/               logo y favicon (se importan desde el código)
+   │  ├─ components/           Dashboard, Cola, Ficha, GraficaUso, Politica, SincroGps
+   │  └─ lib/                  api.ts (cliente tipado de la API), casos.ts (nombres y colores)
    └─ experimentos/
       ├─ construir_dataset.py  congela el dataset de comparación
       └─ evaluar.py            evaluación común para los tres enfoques
@@ -156,7 +161,7 @@ hackathon-uni-millenium/
 ```bash
 cd pulso/backend
 python -m venv .venv
-.venv/Scripts/pip install -r requirements.txt      # Windows (en Linux/macOS: .venv/bin/pip)
+.venv/Scripts/pip install -r requirements-dev.txt  # Windows (en Linux/macOS: .venv/bin/pip)
 cp .env.example .env                               # y poner el token real en MTK_TOKEN
 
 .venv/Scripts/python -m pytest -q                  # pruebas
@@ -177,7 +182,23 @@ npm install
 npm run dev            # http://localhost:3000
 ```
 
-La web espera la API en `http://127.0.0.1:8000`; se cambia con `NEXT_PUBLIC_API_URL`.
+La web llama a `/api/...` en su mismo dominio. En desarrollo, `next.config.ts` reenvía esas llamadas a
+la API en `http://127.0.0.1:8000` (se cambia con `PULSO_API_LOCAL`). En Vercel, `vercel.json` envía
+`/api/*` al servicio `backend`.
+
+### Login
+
+Toda la API (salvo `/api/auth/login` y `/api/auth/logout`) exige sesión; sin ella la web lleva a
+`/login`. Los usuarios y el secreto de sesión van en variables de entorno (ver la tabla de abajo).
+Para crear un usuario o cambiar su contraseña:
+
+```bash
+cd pulso/backend
+.venv/Scripts/python -m app.auth ana        # pide la contraseña e imprime  ana:pbkdf2_sha256$...
+```
+
+Agrega esa línea a `PULSO_USUARIOS` (varios usuarios separados por `;`, todo entre comillas simples) y
+reinicia la API. Quitar a un usuario de la lista le corta el acceso aunque tenga una sesión abierta.
 
 ### Descargar el GPS
 
@@ -213,7 +234,10 @@ Solo puede haber una descarga a la vez (web o terminal). Al terminar, la cola se
 | `MTK_RPM` | 180 | Peticiones por minuto como máximo. Tope 220 (el API corta en 240 por key) |
 | `MTK_HEBRAS` | 4 | Peticiones en vuelo a la vez. 8 es el punto óptimo medido |
 | `MTK_DIAS_TRAMO` | 1 | Días por petición |
-| `NEXT_PUBLIC_API_URL` | `http://127.0.0.1:8000` | URL de la API para el frontend |
+| `PULSO_SECRETO` | (obligatoria) | Clave para firmar las sesiones (32+ caracteres aleatorios). Cambiarla cierra todas las sesiones |
+| `PULSO_USUARIOS` | (obligatoria) | `usuario:hash;otro:hash`, generados con `python -m app.auth <usuario>`. Sin usuarios nadie puede entrar |
+| `PULSO_API_LOCAL` | `http://127.0.0.1:8000` | (frontend, solo desarrollo) API a la que `npm run dev` reenvía `/api` |
+| `NEXT_PUBLIC_API_URL` | vacía (mismo dominio) | (frontend) URL de una API en otro dominio, si no se usa el proxy ni Vercel |
 
 ### `politica.yaml`
 
@@ -404,6 +428,10 @@ Base: `http://127.0.0.1:8000`. Documentación interactiva en `/docs`.
 | POST | `/api/gps/detener` | Detiene la descarga (lo bajado queda guardado) |
 | POST | `/api/correr` | Recalcula todo el pipeline |
 | GET | `/api/predicciones.csv` | Descarga el CSV de predicciones |
+| GET | `/api/plantillas` | Plantillas vigentes (oficial o subida), filas y fecha en que se llenaron |
+| POST | `/api/plantillas` | Sube una plantilla (`{nombre, contenido}` con el texto del CSV): detecta si es por contrato o por cuota, valida que cada fila se pueda predecir, la deja vigente y recalcula para llenarla. Si el recálculo falla, restaura la anterior |
+| DELETE | `/api/plantillas/{contrato\|cuota}` | Descarta la plantilla subida y vuelve a llenar la oficial de `data/` |
+| GET | `/api/predicciones_contrato.csv` · `/api/predicciones_cuota.csv` | Descarga la plantilla vigente llena (`plantilla_predicciones.csv` · `plantilla_predicciones_cuota.csv`) |
 
 Ningún endpoint espera a Millennium: las descargas siempre corren en segundo plano.
 

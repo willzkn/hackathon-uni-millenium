@@ -86,6 +86,7 @@ def _umbral_personal(gps_u: pd.DataFrame, hist_u: pd.DataFrame, corte: date, min
 
 
 MIN_DIAS_SENAL_SEMANA = 3.0
+RATIO_MAX = 3.0  # usar el auto 3× más de lo habitual ya es "mucho"; más allá es ruido del umbral
 
 
 def dias_con_senal(w: pd.DataFrame) -> float:
@@ -105,6 +106,10 @@ def _uso(gps: pd.DataFrame, estado: pd.DataFrame, corte: date, politica: dict,
     for codigo, hist_u in hist.groupby("codigo"):
         g = por_codigo.get(codigo, gps.iloc[0:0])
         umbral_km, umbral_h = _umbral_personal(g, hist_u, corte, pu["semanas_minimas_puntuales"])
+        # Un umbral por debajo de un día trabajado no es un "nivel habitual de trabajo": dividir por
+        # ~0 km/día daba ratios de miles y hundía la probabilidad a 0. Sin umbral → se usa km/día.
+        if not (umbral_km >= pu["dia_trabajado_km"]):
+            umbral_km, umbral_h = np.nan, np.nan
         fila = {"codigo": codigo, "umbral_km_dia": umbral_km, "umbral_horas_dia": umbral_h}
         for n in (7, 14):
             w = g[g["dia"] > c_gps - pd.Timedelta(days=n)]
@@ -114,10 +119,10 @@ def _uso(gps: pd.DataFrame, estado: pd.DataFrame, corte: date, politica: dict,
             senal = dias_con_senal(w)
             km_dia = w["km"].sum() / senal if senal >= 1 else np.nan
             fila[f"km_dia{n}"] = km_dia
-            fila[f"ratio_km{n}"] = km_dia / umbral_km if umbral_km and umbral_km > 0 else np.nan
+            fila[f"ratio_km{n}"] = min(km_dia / umbral_km, RATIO_MAX) if umbral_km > 0 else np.nan
             if n == 7:
                 h_dia = w["horas_mov"].sum() / senal if senal >= 1 else np.nan
-                fila["ratio_horas7"] = h_dia / umbral_h if umbral_h and umbral_h > 0 else np.nan
+                fila["ratio_horas7"] = min(h_dia / umbral_h, RATIO_MAX) if umbral_h > 0 else np.nan
                 fila["dias_trab7"] = int((w["km"] >= pu["dia_trabajado_km"]).sum()) if dias else np.nan
                 fila["horas_silencio7"] = w["horas_silencio"].sum() if dias else np.nan
                 fila["pct_noche7"] = w["km_noche"].sum() / w["km"].sum() if w["km"].sum() > 0 else np.nan

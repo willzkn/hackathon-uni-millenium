@@ -1,0 +1,5 @@
+# Desarrollo local: todo lo de la API más lo que no se despliega.
+-r requirements.txt
+uvicorn[standard]   # recarga automática (--reload) y servidor más rápido en local
+pytest              # pruebas (tests/)
+pyarrow             # parquet de experimentos/ (construir_dataset.py, evaluar.py)

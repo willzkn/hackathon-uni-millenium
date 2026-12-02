@@ -1,13 +1,13 @@
+# Dependencias de la API (lo que se despliega en Vercel; el límite de la función es 500 MB).
+# Para desarrollo local, pruebas y experimentos: pip install -r requirements-dev.txt
 pandas
 openpyxl
-pyarrow
 httpx
 scikit-learn
 lightgbm
 fastapi
-uvicorn[standard]
+uvicorn
 pydantic
 pyyaml
 python-dotenv
 psutil
-pytest

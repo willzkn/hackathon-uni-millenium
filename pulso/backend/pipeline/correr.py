@@ -13,7 +13,7 @@ from datetime import datetime
 import pandas as pd
 
 from .agente import investigar
-from .config import (CORTE_FINAL, DATA, DB, FIN_GPS, PLANTILLA_CONTRATO, PLANTILLA_CUOTA,
+from .config import (CORTE_FINAL, DATA, DB, FIN_GPS, PLANTILLA_CONTRATO, PLANTILLA_CUOTA, SALIDA_CONTRATO, SALIDA_CUOTA,
                      ruta_plantilla)
 from .datos import cargar_cuotas, cargar_gps_diario
 from .modelo import entrenar_y_predecir, entrenar_y_predecir_cuota
@@ -36,6 +36,14 @@ def conectar() -> sqlite3.Connection:
 
 
 _LOCK = threading.Lock()
+
+# Mismo formato de bytes que las plantillas oficiales (UTF-8 con BOM, saltos LF).
+FORMATO_ENTREGA = {"index": False, "encoding": "utf-8-sig", "lineterminator": "\n"}
+
+
+def _prob(p: pd.Series) -> pd.Series:
+    """6 decimales sin llegar a 0 ni 1 exactos (una probabilidad 0 rompe métricas como log-loss)."""
+    return p.clip(1e-6, 1 - 1e-6).round(6)
 
 
 def correr(texto_politica: str | None = None) -> dict:
@@ -63,38 +71,42 @@ def _correr(texto_politica: str | None = None) -> dict:
         .rename(columns={"prob_pulso": "probabilidad"}) \
         .to_csv(DATA / "predicciones.csv", index=False)
 
-    # Entregable 1 oficial: predicciones_contrato.csv (492 clientes, formato exacto de plantilla)
+    # Entregable 1 oficial: plantilla_predicciones.csv llena (492 clientes, formato exacto de plantilla)
     prob_por_contrato = pred.groupby("contrato")["prob_pulso"].max()
     p_cont = ruta_plantilla(PLANTILLA_CONTRATO)
     if p_cont is not None:
-        df_e1 = pd.read_csv(p_cont)
-        df_e1["probabilidad"] = df_e1["codigo_cliente"].map(prob_por_contrato).round(6)
-        df_e1.to_csv(DATA / "predicciones_contrato.csv", index=False)
+        df_e1 = pd.read_csv(p_cont, encoding="utf-8-sig", dtype={"codigo_cliente": str})
+        df_e1["probabilidad"] = _prob(df_e1["codigo_cliente"].map(prob_por_contrato))
+        df_e1.to_csv(SALIDA_CONTRATO, **FORMATO_ENTREGA)
     else:
         pd.DataFrame({
             "codigo_cliente": prob_por_contrato.index,
             "fecha_corte": CORTE_FINAL.isoformat(),
-            "probabilidad": prob_por_contrato.values.round(6),
-        }).to_csv(DATA / "predicciones_contrato.csv", index=False)
+            "probabilidad": _prob(prob_por_contrato).values,
+        }).to_csv(SALIDA_CONTRATO, **FORMATO_ENTREGA)
 
     # --- Entregable 2 (predicción por cuota, sin mora previa, GPS hasta 8 nov) ---
     gps_e2 = cargar_gps_diario(hasta=FIN_GPS)
     r2 = entrenar_y_predecir_cuota(cuotas, gps_e2, CORTE_FINAL, politica, dias_extra_gps=7)
     pred_e2: pd.DataFrame = r2["predicciones"]
     prob_por_cuota = dict(zip(zip(pred_e2["contrato"], pred_e2["n_cuota"]), pred_e2["prob_e2"]))
+    # Respaldo para cuotas que el modelo E2 no cubre (contratos en mora al corte, que una plantilla
+    # subida sí puede pedir): la probabilidad por cuota del modelo E1.
+    prob_cuota_e1 = dict(zip(zip(pred["contrato"], pred["n_cuota"]), pred["prob_pulso"]))
     p_cuota = ruta_plantilla(PLANTILLA_CUOTA)
     if p_cuota is not None:
-        df_e2 = pd.read_csv(p_cuota)
+        df_e2 = pd.read_csv(p_cuota, encoding="utf-8-sig", dtype={"codigo_cliente": str})
         df_e2["probabilidad"] = [
-            round(float(prob_por_cuota[(c, int(n))]), 6)
+            float(prob_por_cuota.get((c, int(n)), prob_cuota_e1.get((c, int(n)), float("nan"))))
             for c, n in zip(df_e2["codigo_cliente"], df_e2["n_cuota"])
         ]
-        df_e2.to_csv(DATA / "predicciones_cuota.csv", index=False)
+        df_e2["probabilidad"] = _prob(df_e2["probabilidad"])
+        df_e2.to_csv(SALIDA_CUOTA, **FORMATO_ENTREGA)
     else:
         pred_e2[["contrato", "n_cuota", "vence", "prob_e2"]] \
-            .assign(vence=pred_e2["vence"].dt.date, prob_e2=pred_e2["prob_e2"].round(6)) \
+            .assign(vence=pred_e2["vence"].dt.date, prob_e2=_prob(pred_e2["prob_e2"])) \
             .rename(columns={"contrato": "codigo_cliente", "vence": "fecha_esperada", "prob_e2": "probabilidad"}) \
-            .to_csv(DATA / "predicciones_cuota.csv", index=False)
+            .to_csv(SALIDA_CUOTA, **FORMATO_ENTREGA)
 
     # Cola por contrato: la cuota más riesgosa de la ventana.
     por_contrato = pred.sort_values("prob_pulso", ascending=False).drop_duplicates("contrato")
