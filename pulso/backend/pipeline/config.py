@@ -23,9 +23,11 @@ PLANTILLA_CUOTA = "plantilla_predicciones_cuota.csv"
 DATA_RAIZ = BACKEND.parent.parent / "data"  # plantillas oficiales (vacías) entregadas por Millennium
 PLANTILLAS_SUBIDAS = DATA / "plantillas"     # plantillas subidas desde la web (reemplazan a la oficial)
 
-# Entregables: la plantilla oficial llena, con el mismo nombre, en backend/data.
-SALIDA_CONTRATO = DATA / PLANTILLA_CONTRATO  # Entregable 1: una fila por contrato
-SALIDA_CUOTA = DATA / PLANTILLA_CUOTA        # Entregable 2: una fila por cuota
+# Entregables (formato de entrega de Millennium): carpeta predicciones/ en la raíz del repo, que SÍ
+# se sube a git. Solo contiene predicciones: nunca datos del reto, llaves ni tokens.
+PREDICCIONES = BACKEND.parent.parent / "predicciones"
+SALIDA_CONTRATO = PREDICCIONES / "predicciones_contrato.csv"  # Entregable 1: 492 contratos
+SALIDA_CUOTA = PREDICCIONES / "predicciones_cuota.csv"        # Entregable 2: 702 cuotas
 
 
 def ruta_excel() -> Path:

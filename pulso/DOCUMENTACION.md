@@ -109,6 +109,8 @@ Probado con Python 3.15 y Node.js 24 en Windows 10.
 hackathon-uni-millenium/
 ├─ PULSO.md                    propuesta de negocio y guion de la demo
 ├─ Api_Parametros.md           contrato del API de Millennium Tracker
+├─ predicciones/               ENTREGABLES (sí van a git): predicciones_contrato.csv (E1, 492 contratos)
+│                              y predicciones_cuota.csv (E2, 702 cuotas). Solo predicciones.
 ├─ .env                        en .gitignore: MTK_TOKEN (ver pulso/backend/.env.example)
 ├─ data/                       en .gitignore: Excel original, plantillas oficiales vacías y una
 │                              respuesta cruda del API que usan las pruebas
@@ -134,8 +136,7 @@ hackathon-uni-millenium/
    │  ├─ requirements.txt      dependencias de la API (lo que se despliega)
    │  ├─ requirements-dev.txt  + pruebas, experimentos y recarga local
    │  ├─ .env.example          variables de entorno (copiar a .env)
-   │  └─ data/                 en .gitignore: SQLite, caché GPS y entregables
-   │                           (plantilla_predicciones.csv y plantilla_predicciones_cuota.csv llenas)
+   │  └─ data/                 en .gitignore: SQLite y caché GPS
    ├─ frontend/
    │  ├─ app/                  page.tsx (pantalla principal), layout.tsx
    │  ├─ assets/
@@ -208,7 +209,7 @@ un contrato. Desde la terminal:
 ```bash
 .venv/Scripts/python -m pipeline.descarga                  # todas las unidades que faltan
 .venv/Scripts/python -m pipeline.descarga --limite 25      # 25 unidades nuevas
-.venv/Scripts/python -m pipeline.descarga --codigo QEDVQX2795
+.venv/Scripts/python -m pipeline.descarga --codigo AAAAAA0000
 .venv/Scripts/python -m pipeline.descarga --hebras 8 --sin-recalcular --informe data/informe.json
 ```
 
@@ -431,7 +432,7 @@ Base: `http://127.0.0.1:8000`. Documentación interactiva en `/docs`.
 | GET | `/api/plantillas` | Plantillas vigentes (oficial o subida), filas y fecha en que se llenaron |
 | POST | `/api/plantillas` | Sube una plantilla (`{nombre, contenido}` con el texto del CSV): detecta si es por contrato o por cuota, valida que cada fila se pueda predecir, la deja vigente y recalcula para llenarla. Si el recálculo falla, restaura la anterior |
 | DELETE | `/api/plantillas/{contrato\|cuota}` | Descarta la plantilla subida y vuelve a llenar la oficial de `data/` |
-| GET | `/api/predicciones_contrato.csv` · `/api/predicciones_cuota.csv` | Descarga la plantilla vigente llena (`plantilla_predicciones.csv` · `plantilla_predicciones_cuota.csv`) |
+| GET | `/api/predicciones_contrato.csv` · `/api/predicciones_cuota.csv` | Descarga el entregable vigente (`predicciones/predicciones_contrato.csv` · `predicciones/predicciones_cuota.csv`) |
 
 Ningún endpoint espera a Millennium: las descargas siempre corren en segundo plano.
 

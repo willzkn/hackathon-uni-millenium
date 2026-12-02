@@ -37,8 +37,9 @@ def conectar() -> sqlite3.Connection:
 
 _LOCK = threading.Lock()
 
-# Mismo formato de bytes que las plantillas oficiales (UTF-8 con BOM, saltos LF).
-FORMATO_ENTREGA = {"index": False, "encoding": "utf-8-sig", "lineterminator": "\n"}
+# UTF-8 sin BOM y saltos LF: lo lee bien cualquier script del jurado (pandas, csv.DictReader, R…).
+# Con BOM, un lector estricto vería la primera columna como "﻿codigo_cliente".
+FORMATO_ENTREGA = {"index": False, "encoding": "utf-8", "lineterminator": "\n"}
 
 
 def _prob(p: pd.Series) -> pd.Series:
@@ -63,6 +64,7 @@ def _correr(texto_politica: str | None = None) -> dict:
 
     # CSV interno / UI: una fila por cuota a predecir (con corte 1 nov).
     DATA.mkdir(parents=True, exist_ok=True)
+    SALIDA_CONTRATO.parent.mkdir(parents=True, exist_ok=True)
     pct = politica["alerta"]["porcentaje_cola"]
     corte_prob = pred["prob_pulso"].quantile(1 - pct / 100)
     pred["alerta"] = (pred["prob_pulso"] >= corte_prob).astype(int)

@@ -1,0 +1,2 @@
+# Entregables: se guardan y se descargan byte a byte (sin convertir LF↔CRLF en Windows).
+predicciones/*.csv -text
