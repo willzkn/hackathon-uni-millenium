@@ -1,4 +1,10 @@
-export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+/**
+ * Base de la API. Por defecto vacía: el navegador llama a `/api/...` en el mismo dominio.
+ * - En Vercel, el rewrite público `/api/(.*)` de vercel.json lo envía al servicio `backend`.
+ * - En local con `npm run dev`, next.config.ts reenvía `/api/...` a uvicorn (127.0.0.1:8000).
+ * `NEXT_PUBLIC_API_URL` solo hace falta para apuntar a una API en otro dominio.
+ */
+export const API = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 export type Caso = "gps_silencio" | "auto_quieto" | "rueda_no_paga" | "deriva_pago" | "sano";
 export type EstadoDecision = "aprobada" | "editada" | "descartada";
@@ -156,6 +162,22 @@ export interface PaginaCola {
   pendientes: number;
 }
 
+export type TipoPlantilla = "contrato" | "cuota";
+
+export interface EstadoPlantilla {
+  tipo: TipoPlantilla;
+  titulo: string;
+  nombre: string;
+  columnas: string[];
+  /** subida: la cargada desde la web; oficial: la de data/ entregada por Millennium. */
+  origen: "subida" | "oficial" | "ninguna";
+  archivo_subido: string | null;
+  subida_el: string | null;
+  filas_plantilla: number | null;
+  filas_llenas: number | null;
+  llena_el: string | null;
+}
+
 export const TAMANOS = [10, 25, 50] as const;
 
 export interface FiltroCola {
@@ -174,18 +196,41 @@ async function pedir<T>(ruta: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
       cache: "no-store",
+      credentials: "include", // cookie de sesión (también si la API vive en otro dominio)
     });
   } catch {
-    throw new Error(`No hay conexión con la API en ${API}`);
+    throw new Error(`No hay conexión con la API en ${API || "/api"}`);
+  }
+  // Sesión vencida o inexistente: al login, y de vuelta a esta página al entrar.
+  if (r.status === 401 && !ruta.startsWith("/api/auth/") && typeof window !== "undefined") {
+    irAlLogin();
+    throw new Error("Tu sesión terminó. Inicia sesión de nuevo");
   }
   if (!r.ok) {
     const cuerpo = await r.json().catch(() => ({}));
-    throw new Error(cuerpo.detail ?? `El servidor respondió ${r.status}`);
+    throw Object.assign(new Error(cuerpo.detail ?? `El servidor respondió ${r.status}`), { status: r.status });
   }
   return r.json();
 }
 
+/** Fuera de React (no hay router): navegación completa, con `replace` para no dejar en el
+ *  historial una página que ya no tiene sesión. */
+export function irAlLogin() {
+  const aqui = window.location.pathname + window.location.search;
+  if (window.location.pathname === "/login") return;
+  window.location.replace(`/login?siguiente=${encodeURIComponent(aqui)}`);
+}
+
 export const api = {
+  login: (usuario: string, clave: string) =>
+    pedir<{ usuario: string }>("/api/auth/login", { method: "POST", body: JSON.stringify({ usuario, clave }) }),
+  logout: () => pedir<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+  /** Usuario con sesión activa, o null si no hay sesión. Otros errores (API caída) se propagan. */
+  sesion: () =>
+    pedir<{ usuario: string }>("/api/auth/sesion").catch((e: Error & { status?: number }) => {
+      if (e.status === 401) return null;
+      throw e;
+    }),
   resumen: () => pedir<Resumen>("/api/resumen"),
   cola: (f: FiltroCola) => {
     const q = new URLSearchParams({ pagina: String(f.pagina), tamano: String(f.tamano) });
@@ -208,6 +253,15 @@ export const api = {
     pedir<EstadoGps>("/api/gps/sincronizar", { method: "POST", body: JSON.stringify({ limite }) }),
   gpsDetener: () => pedir<EstadoGps>("/api/gps/detener", { method: "POST" }),
   gpsContrato: (contrato: string) => pedir<EstadoGps>(`/api/contratos/${contrato}/gps`, { method: "POST" }),
+  plantillas: () => pedir<{ plantillas: EstadoPlantilla[] }>("/api/plantillas"),
+  subirPlantilla: (nombre: string, contenido: string) =>
+    pedir<{ tipo: TipoPlantilla; filas: number; plantillas: EstadoPlantilla[] }>("/api/plantillas", {
+      method: "POST",
+      body: JSON.stringify({ nombre, contenido }),
+    }),
+  restaurarPlantilla: (tipo: TipoPlantilla) =>
+    pedir<{ plantillas: EstadoPlantilla[] }>(`/api/plantillas/${tipo}`, { method: "DELETE" }),
+  csvPlantilla: { contrato: `${API}/api/predicciones_contrato.csv`, cuota: `${API}/api/predicciones_cuota.csv` },
   csv: `${API}/api/predicciones.csv`,
   csvCola: `${API}/api/cola.csv`,
   csvCuota: `${API}/api/predicciones_cuota.csv`,

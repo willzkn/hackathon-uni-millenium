@@ -75,7 +75,7 @@ def _correr(texto_politica: str | None = None) -> dict:
     prob_por_contrato = pred.groupby("contrato")["prob_pulso"].max()
     p_cont = ruta_plantilla(PLANTILLA_CONTRATO)
     if p_cont is not None:
-        df_e1 = pd.read_csv(p_cont)
+        df_e1 = pd.read_csv(p_cont, encoding="utf-8-sig", dtype={"codigo_cliente": str})
         df_e1["probabilidad"] = _prob(df_e1["codigo_cliente"].map(prob_por_contrato))
         df_e1.to_csv(SALIDA_CONTRATO, **FORMATO_ENTREGA)
     else:
@@ -90,11 +90,14 @@ def _correr(texto_politica: str | None = None) -> dict:
     r2 = entrenar_y_predecir_cuota(cuotas, gps_e2, CORTE_FINAL, politica, dias_extra_gps=7)
     pred_e2: pd.DataFrame = r2["predicciones"]
     prob_por_cuota = dict(zip(zip(pred_e2["contrato"], pred_e2["n_cuota"]), pred_e2["prob_e2"]))
+    # Respaldo para cuotas que el modelo E2 no cubre (contratos en mora al corte, que una plantilla
+    # subida sí puede pedir): la probabilidad por cuota del modelo E1.
+    prob_cuota_e1 = dict(zip(zip(pred["contrato"], pred["n_cuota"]), pred["prob_pulso"]))
     p_cuota = ruta_plantilla(PLANTILLA_CUOTA)
     if p_cuota is not None:
-        df_e2 = pd.read_csv(p_cuota)
+        df_e2 = pd.read_csv(p_cuota, encoding="utf-8-sig", dtype={"codigo_cliente": str})
         df_e2["probabilidad"] = [
-            float(prob_por_cuota[(c, int(n))])
+            float(prob_por_cuota.get((c, int(n)), prob_cuota_e1.get((c, int(n)), float("nan"))))
             for c, n in zip(df_e2["codigo_cliente"], df_e2["n_cuota"])
         ]
         df_e2["probabilidad"] = _prob(df_e2["probabilidad"])

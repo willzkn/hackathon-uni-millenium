@@ -10,22 +10,86 @@ from typing import Literal
 
 import pandas as pd
 import yaml
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
+from app import auth
 from pipeline.config import (CORTE_FINAL, DATA, DB, INICIO_GPS, POLITICA, SALIDA_CONTRATO, SALIDA_CUOTA,
                              ruta_excel)
 from pipeline.correr import conectar, correr
 from pipeline.sincronizar import Sincronizador, pendientes
 from pipeline.tracker import RPM_MAXIMO, RPM_MINIMO, ErrorTracker, leer_token
-from pipeline import almacen
+from pipeline import almacen, plantillas
 from pipeline.datos import cargar_cuotas, estado_al_corte
 
 app = FastAPI(title="PULSO", version="0.1.0")
+
+# Rutas de /api que se pueden usar sin sesión.
+RUTAS_PUBLICAS = {"/api/auth/login", "/api/auth/logout"}
+
+
+@app.middleware("http")
+async def exigir_sesion(request: Request, call_next):
+    """Toda ruta /api/* (salvo login/logout) exige una sesión válida. Se registra antes que CORS para
+    que CORS quede por fuera y también las respuestas 401 lleven sus cabeceras."""
+    ruta = request.url.path
+    if request.method == "OPTIONS" or not ruta.startswith("/api/") or ruta in RUTAS_PUBLICAS:
+        return await call_next(request)
+    try:
+        usuario = auth.leer_sesion(request.cookies.get(auth.COOKIE))
+    except auth.ConfigFaltante as e:
+        return JSONResponse({"detail": str(e)}, status_code=500)
+    if not usuario:
+        return JSONResponse({"detail": "Sesión no iniciada o vencida"}, status_code=401)
+    request.state.usuario = usuario
+    return await call_next(request)
+
+
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-                   allow_methods=["*"], allow_headers=["*"])
+                   allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
+
+
+class Credenciales(BaseModel):
+    usuario: str
+    clave: str
+
+
+def _es_https(request: Request) -> bool:
+    return request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+
+
+@app.post("/api/auth/login")
+def login(c: Credenciales, request: Request, response: Response):
+    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "").split(",")[0]
+    llave = f"{c.usuario.strip().lower()}|{ip}"
+    espera = auth.bloqueado(llave)
+    if espera:
+        raise HTTPException(429, f"Demasiados intentos fallidos. Intenta de nuevo en {-(-espera // 60)} min.")
+    try:
+        usuario = auth.autenticar(c.usuario, c.clave)
+        token = auth.crear_sesion(usuario) if usuario else None
+    except auth.ConfigFaltante as e:
+        raise HTTPException(500, str(e))
+    if not usuario:
+        auth.registrar_fallo(llave)
+        raise HTTPException(401, "Usuario o contraseña incorrectos")
+    auth.limpiar_fallos(llave)
+    response.set_cookie(auth.COOKIE, token, max_age=auth.DURACION_S, httponly=True, samesite="lax",
+                        secure=_es_https(request), path="/")
+    return {"usuario": usuario}
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request, response: Response):
+    response.delete_cookie(auth.COOKIE, path="/", httponly=True, samesite="lax", secure=_es_https(request))
+    return {"ok": True}
+
+
+@app.get("/api/auth/sesion")
+def sesion(request: Request):
+    return {"usuario": request.state.usuario}
 
 
 _LOCAL = threading.local()
@@ -394,6 +458,47 @@ def csv():
     if not ruta.exists():
         correr()
     return FileResponse(ruta, media_type="text/csv", filename="pulso_predicciones.csv")
+
+
+# ---------------- Plantillas de predicciones subidas desde la web ----------------
+
+class PlantillaSubida(BaseModel):
+    nombre: str
+    contenido: str  # texto del CSV (sin multipart: no requiere python-multipart)
+
+
+@app.get("/api/plantillas")
+def ver_plantillas():
+    return {"plantillas": plantillas.estado()}
+
+
+@app.post("/api/plantillas")
+def subir_plantilla(p: PlantillaSubida):
+    """Valida la plantilla, la deja como vigente para su tipo y recalcula para llenarla.
+
+    Si el recálculo falla se restaura la plantilla anterior: nunca queda una plantilla que no se pueda llenar.
+    """
+    politica = yaml.safe_load(POLITICA.read_text(encoding="utf-8"))
+    try:
+        tipo, df = plantillas.validar(p.contenido, _cuotas(), int(politica["alerta"]["ventana_dias"]))
+    except plantillas.PlantillaInvalida as e:
+        raise HTTPException(422, str(e))
+    anterior = plantillas.respaldo(tipo)
+    plantillas.guardar(tipo, p.contenido, p.nombre)
+    try:
+        correr()
+    except Exception as e:  # noqa: BLE001
+        plantillas.restaurar(tipo, anterior)
+        raise HTTPException(500, f"No se pudo llenar la plantilla; se restauró la anterior. Detalle: {e}")
+    return {"tipo": tipo, "filas": len(df), "plantillas": plantillas.estado()}
+
+
+@app.delete("/api/plantillas/{tipo}")
+def restaurar_plantilla_oficial(tipo: Literal["contrato", "cuota"]):
+    """Descarta la plantilla subida y vuelve a llenar la oficial."""
+    if plantillas.eliminar(tipo):
+        correr()
+    return {"plantillas": plantillas.estado()}
 
 
 @app.get("/api/predicciones_cuota.csv")

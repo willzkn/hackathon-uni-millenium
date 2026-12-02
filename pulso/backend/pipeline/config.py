@@ -21,6 +21,7 @@ FIN_SEMANA_NUEVA = date(2026, 11, 8)
 PLANTILLA_CONTRATO = "plantilla_predicciones.csv"
 PLANTILLA_CUOTA = "plantilla_predicciones_cuota.csv"
 DATA_RAIZ = BACKEND.parent.parent / "data"  # plantillas oficiales (vacías) entregadas por Millennium
+PLANTILLAS_SUBIDAS = DATA / "plantillas"     # plantillas subidas desde la web (reemplazan a la oficial)
 
 # Entregables: la plantilla oficial llena, con el mismo nombre, en backend/data.
 SALIDA_CONTRATO = DATA / PLANTILLA_CONTRATO  # Entregable 1: una fila por contrato
@@ -36,12 +37,13 @@ def ruta_excel() -> Path:
 
 
 def ruta_plantilla(nombre: str) -> Path | None:
-    """Busca la plantilla oficial primero en data/ de la raíz y, si no está, en backend/data.
+    """Plantilla vacía a llenar: la subida desde la web, si no la oficial de data/ (raíz), y por
+    último backend/data.
 
-    El orden importa: backend/data guarda los entregables llenos con el mismo nombre, y la
-    plantilla oficial debe tener prioridad sobre una salida anterior.
+    El orden importa: backend/data guarda los entregables llenos con el mismo nombre, y una
+    plantilla (subida u oficial) debe tener prioridad sobre una salida anterior.
     """
-    for carpeta in (DATA_RAIZ, DATA):
+    for carpeta in (PLANTILLAS_SUBIDAS, DATA_RAIZ, DATA):
         p = carpeta / nombre
         if p.exists():
             return p
